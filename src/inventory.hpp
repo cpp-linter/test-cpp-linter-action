@@ -10,9 +10,9 @@ struct Item {
 
 class Inventory {
 public:
-    void add(Item item);
+    void add(const Item& item);
     double total_value() const;
-    std::string report(std::vector<std::string> names) const;
+    static std::string report(const std::vector<std::string>& names);
 
 private:
     std::vector<Item> items_;
