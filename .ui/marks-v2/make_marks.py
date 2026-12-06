@@ -9,7 +9,7 @@ Refinements over the first set:
 - one shared box for all heading marks, every glyph inside a safe margin;
 - row glyphs scaled to the same optical size and centred on their visual mass;
 - heavier strokes so the marks hold at 20-24 px, at 1x as well as 2x;
-- tile in the site's ink (#0D0F14) with a faint light rim, so it reads on
+- tile in a cool ink close to the site's (#181C23) with a faint light rim, so it reads on
   GitHub's dark theme too.
 
 Run: python3 make_marks.py  (needs numpy and Pillow)
@@ -22,8 +22,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 HERE = Path(__file__).parent
 SS = 4
-INK = (0x0D, 0x0F, 0x14)
-RIM = (255, 255, 255, 30)  # about 12% white
+INK = (0x18, 0x1C, 0x23)
+RIM = (255, 255, 255, 36)  # about 14% white
 GOLD = (0xF8, 0xC4, 0x18)
 GREEN = (0x48, 0xB8, 0x88)
 RED = (0xEC, 0x5B, 0x52)
@@ -162,7 +162,7 @@ def main(outdir=HERE):
 
     # heading marks: one shared box, so the ring sits in the same place in all three
     heads = {n: compose([ring, g]) for n, g in glyphs.items()}
-    scale, centre = fit([bbox(h) for h in heads.values()], 96, 0.74)
+    scale, centre = fit([bbox(h) for h in heads.values()], 96, 0.80)
     for n, h in heads.items():
         tile(h, 96, scale, centre).save(outdir / f"{n}.png")
 
@@ -172,8 +172,8 @@ def main(outdir=HERE):
     for n, g in glyphs.items():
         x0, y0, x1, y1 = bbox(g)
         w, h = x1 - x0, y1 - y0
-        target = 80 * 0.60  # px of sqrt(area)
-        s = min(target / math.sqrt(w * h), 80 * 0.66 / max(w, h))
+        target = 80 * 0.68  # px of sqrt(area)
+        s = min(target / math.sqrt(w * h), 80 * 0.76 / max(w, h))
         mx, my = mass_centre(g)
         bx, by = (x0 + x1) / 2, (y0 + y1) / 2
         c = (0.5 * mx + 0.5 * bx, 0.5 * my + 0.5 * by)
