@@ -1,5 +1,6 @@
-# Temporary: produces the step summary screenshot of cpp-linter v2.0.0-rc.27 for the
-# cpp-linter-rs README and docs. Remove after the screenshot is taken.
+# Temporary: produces the thread comment, PR review and step summary screenshots of
+# cpp-linter v2.0.0-rc.29 (current status marks) for the cpp-linter-rs README and docs.
+# Remove after the screenshots are taken.
 name: v2 preview
 
 on:
@@ -8,7 +9,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  pull-requests: write
 
 jobs:
   cpp-linter:
@@ -18,14 +19,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download cpp-linter v2.0.0-rc.27
+      - name: Download cpp-linter v2.0.0-rc.29
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download cpp-linter/v2.0.0-rc.27 -R cpp-linter/cpp-linter-rs \
+          gh release download cpp-linter/v2.0.0-rc.29 -R cpp-linter/cpp-linter-rs \
             -p 'cpp-linter-x86_64-unknown-linux-gnu.tar.gz' -D "$RUNNER_TEMP"
           tar -xzf "$RUNNER_TEMP/cpp-linter-x86_64-unknown-linux-gnu.tar.gz" -C "$RUNNER_TEMP"
-          find "$RUNNER_TEMP" -maxdepth 3 -name cpp-linter -type f
           bin=$(find "$RUNNER_TEMP" -maxdepth 3 -name cpp-linter -type f | head -1)
           [ "$bin" = "$RUNNER_TEMP/cpp-linter" ] || cp "$bin" "$RUNNER_TEMP/cpp-linter"
           "$RUNNER_TEMP/cpp-linter" --version
@@ -41,11 +41,11 @@ jobs:
           "$RUNNER_TEMP/cpp-linter"
           --style=file
           --tidy-checks=""
-          --version=21
+          --version=latest
           --ignore=build
           --database=build
           --extra-arg="-std=c++14 -Wall"
-          --thread-comments=false
-          --pr-review=false
-          --file-annotations=false
+          --thread-comments=update
+          --pr-review=true
+          --file-annotations=true
           --step-summary=true
