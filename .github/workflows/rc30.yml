@@ -1,30 +1,42 @@
-name: rs rc.29 test
+name: rs rc.30 test
 
-# Temporary test: cpp-linter-action v3 (PR #543 head, branch claude/project-thread-r495nc) with
-# cpp-linter 2.0.0rc29 (= cpp-linter-rs v2.0.0-rc.29, pin files in .github/rc29-pin copied over
-# the action checkout) next to the same action unchanged (2.0.0rc27 = rs rc.28).
-# Every case prints one `RESULT ...` line and the step summary, so runs can be compared from the logs.
+# Temporary test: cpp-linter-action v3 (branch v3.0.0-rc0) with cpp-linter 2.0.0rc30
+# (= cpp-linter-rs v2.0.0-rc.30, pin files in .github/rc30-pin copied over the action checkout)
+# next to the same action with 2.0.0rc29 (.github/rc29-pin). Every case prints one
+# `RESULT ...` line and the step summary, so runs can be compared from the logs.
+# Push jobs run only when the head commit message has [cases] / [base].
 
 on:
   push:
-    branches: [claude/project-thread-eigt2f]
+    branches: [claude/project-thread-qanket]
   pull_request:
-    branches: [claude/project-thread-eigt2f]
+    branches: ['e2e/rc30-base-*']
 
 permissions: {}
 
 env:
-  NEW_REF: claude/project-thread-r495nc
-  OLD_REF: claude/project-thread-r495nc
+  ACTION_REF: v3.0.0-rc0
 
 jobs:
+  make-base:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[base]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Create the PR base branch
+        run: |
+          git push origin "HEAD:refs/heads/e2e/rc30-base-${GITHUB_RUN_ID}"
+          echo "base: e2e/rc30-base-${GITHUB_RUN_ID}"
+
   cases:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[cases]')
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
-        action: [new, old]
+        pin: [rc30, rc29]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -37,13 +49,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cpp-linter/cpp-linter-action
-          ref: ${{ matrix.action == 'new' && env.NEW_REF || env.OLD_REF }}
+          ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc29 (new only)
-        if: ${{ matrix.action == 'new' }}
+      - name: Pin cpp-linter
         shell: bash
-        run: cp .github/rc29-pin/pyproject.toml .github/rc29-pin/uv.lock .action/
+        run: cp .github/${{ matrix.pin }}-pin/pyproject.toml .github/${{ matrix.pin }}-pin/uv.lock .action/
 
       - name: clean (src only)
         id: clean
@@ -52,9 +63,29 @@ jobs:
         with:
           files-changed-only: false
           lines-changed-only: false
-          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb
-          step-summary: true
+          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb|build
           summary-output-file: .out/clean.md
+      - name: clean again (clang-tidy cache hit)
+        id: clean2
+        continue-on-error: true
+        uses: ./.action
+        with:
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb|build
+          summary-output-file: .out/clean2.md
+      - name: change the header
+        shell: bash
+        run: printf '\n// header changed\n' >> src/demo.hpp
+      - name: clean after header change (cache miss)
+        id: clean3
+        continue-on-error: true
+        uses: ./.action
+        with:
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb|build
+          summary-output-file: .out/clean3.md
       - name: stress (odd names, latin1, CRLF, BOM, no final newline)
         id: stress
         continue-on-error: true
@@ -62,10 +93,9 @@ jobs:
         with:
           files-changed-only: false
           lines-changed-only: false
-          ignore: .github|.action|src|cap|badfmt|fmtok|incdemo|staledb
-          step-summary: true
+          ignore: .github|.action|src|cap|badfmt|fmtok|incdemo|staledb|build
           summary-output-file: .out/stress.md
-      - name: blank ignore (rs#574)
+      - name: blank ignore
         id: blank
         continue-on-error: true
         uses: ./.action
@@ -76,57 +106,31 @@ jobs:
           ignore-tidy: ''
           ignore-format: ''
           tidy-checks: '-*'
-      - name: annotation cap (rs#583)
+      - name: annotation cap
         id: cap
         continue-on-error: true
         uses: ./.action
         with:
           files-changed-only: false
           lines-changed-only: false
-          ignore: .github|.action|src|stress|badfmt|fmtok|incdemo|staledb
+          ignore: .github|.action|src|stress|badfmt|fmtok|incdemo|staledb|build
           tidy-checks: '-*,readability-braces-around-statements'
-          file-annotations: true
-          step-summary: true
           summary-output-file: .out/cap.md
-      - name: bad .clang-format in one folder (rs#550/#573)
+      - name: bad .clang-format in one folder
         id: badfmt
         continue-on-error: true
         uses: ./.action
         with:
           files-changed-only: false
           lines-changed-only: false
-          ignore: .github|.action|src|stress|cap|incdemo|staledb
-          style: file
+          ignore: .github|.action|src|stress|cap|incdemo|staledb|build
           tidy-checks: '-*'
-          step-summary: true
           summary-output-file: .out/badfmt.md
-
-      - name: repo config files (style file, tidy-checks blank)
-        id: repocfg
-        continue-on-error: true
-        uses: ./.action
-        with:
-          files-changed-only: false
-          lines-changed-only: false
-          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb
-          style: file
-          tidy-checks: ''
       - name: configure src (compile DB)
         if: runner.os != 'Windows'
         shell: bash
         run: cmake -S src -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON > /dev/null
-      - name: missing include, no database (rs#614)
-        id: nodb
-        continue-on-error: true
-        uses: ./.action
-        with:
-          files-changed-only: false
-          lines-changed-only: false
-          ignore: .github|.action|src|stress|cap|badfmt|fmtok|staledb|build
-          tidy-checks: '-*,readability-braces-around-statements'
-          step-summary: true
-          summary-output-file: .out/nodb.md
-      - name: missing include, with database (rs#615)
+      - name: with database
         if: runner.os != 'Windows'
         id: withdb
         continue-on-error: true
@@ -134,11 +138,20 @@ jobs:
         with:
           files-changed-only: false
           lines-changed-only: false
-          ignore: .github|.action|src|stress|cap|badfmt|fmtok|staledb|build
-          tidy-checks: '-*,readability-braces-around-statements'
+          ignore: .github|.action|stress|cap|badfmt|fmtok|staledb|build
           database: build
-          step-summary: true
           summary-output-file: .out/withdb.md
+      - name: with database again (cache hit)
+        if: runner.os != 'Windows'
+        id: withdb2
+        continue-on-error: true
+        uses: ./.action
+        with:
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: .github|.action|stress|cap|badfmt|fmtok|staledb|build
+          database: build
+          summary-output-file: .out/withdb2.md
       - name: stale database (clang-tidy aborts)
         id: staledb
         continue-on-error: true
@@ -148,8 +161,25 @@ jobs:
           lines-changed-only: false
           ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb|build
           database: staledb
-          step-summary: true
           summary-output-file: .out/staledb.md
+      - name: strict
+        id: strict
+        continue-on-error: true
+        uses: ./.action
+        with:
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb|build
+          strict: true
+      - name: sarif
+        id: sarif
+        continue-on-error: true
+        uses: ./.action
+        with:
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: .github|.action|stress|cap|badfmt|fmtok|incdemo|staledb|build
+          sarif-file: .out/results.sarif
       - name: bad input value (exit 2)
         id: badinput
         continue-on-error: true
@@ -161,41 +191,30 @@ jobs:
         if: always()
         shell: bash
         env:
-          CLEAN: ${{ toJSON(steps.clean) }}
-          STRESS: ${{ toJSON(steps.stress) }}
-          BLANK: ${{ toJSON(steps.blank) }}
-          CAP: ${{ toJSON(steps.cap) }}
-          BADFMT: ${{ toJSON(steps.badfmt) }}
-          REPOCFG: ${{ toJSON(steps.repocfg) }}
-          BADINPUT: ${{ toJSON(steps.badinput) }}
-          NODB: ${{ toJSON(steps.nodb) }}
-          WITHDB: ${{ toJSON(steps.withdb) }}
-          STALEDB: ${{ toJSON(steps.staledb) }}
+          S: ${{ toJSON(steps) }}
         run: |
-          for s in CLEAN STRESS BLANK CAP BADFMT REPOCFG BADINPUT NODB WITHDB STALEDB; do
-            echo "RESULT ${{ matrix.os }} ${{ matrix.action }} $s $(jq -c '{outcome, out: .outputs}' <<< "${!s}")"
+          for s in clean clean2 clean3 stress blank cap badfmt withdb withdb2 staledb strict sarif badinput; do
+            echo "RESULT ${{ matrix.os }} ${{ matrix.pin }} $s $(jq -c --arg s "$s" '.[$s] | {outcome, out: .outputs}' <<< "$S")"
           done
           for f in .out/*.md; do echo "::group::$f"; cat "$f"; echo "::endgroup::"; done
+          if [ -f .out/results.sarif ]; then echo "SARIF results: $(jq '[.runs[].results[]] | length' .out/results.sarif)"; fi
+          ls -la .cpp-linter-cache .cpp-linter-cache/tidy 2>&1 | head -20 || true
           git status --short
 
   versions:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[cases]')
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        version: ['', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '=21.1.8', '>=17, <20', '22.1', '99', 'latest', 'LATEST']
+        version: ['12', '15', '18', '20', '21', '22', '23', '=21.1.8', '>=17, <20', '99', 'latest']
         include:
-          - {os: macos-latest, version: ''}
           - {os: macos-latest, version: '12'}
-          - {os: macos-latest, version: '18'}
           - {os: macos-latest, version: '23'}
-          - {os: macos-latest, version: 'latest'}
-          - {os: windows-latest, version: ''}
+          - {os: macos-15-intel, version: '18'}
           - {os: windows-latest, version: '12'}
-          - {os: windows-latest, version: '18'}
           - {os: windows-latest, version: '23'}
-          - {os: windows-latest, version: 'latest'}
+          - {os: windows-11-arm, version: 'latest'}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -208,13 +227,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cpp-linter/cpp-linter-action
-          ref: ${{ env.NEW_REF }}
+          ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc29 (new only)
-        if: ${{ true }}
+      - name: Pin cpp-linter 2.0.0rc30
         shell: bash
-        run: cp .github/rc29-pin/pyproject.toml .github/rc29-pin/uv.lock .action/
+        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
       - name: new
         id: new
         continue-on-error: true
@@ -234,7 +252,7 @@ jobs:
           for t in clang-format clang-tidy; do command -v $t && $t --version | head -n 3 || true; done
 
   container:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[cases]')
     strategy:
       fail-fast: false
       matrix:
@@ -256,13 +274,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cpp-linter/cpp-linter-action
-          ref: ${{ env.NEW_REF }}
+          ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc29 (new only)
-        if: ${{ true }}
-        shell: bash
-        run: cp .github/rc29-pin/pyproject.toml .github/rc29-pin/uv.lock .action/
+      - name: Pin cpp-linter 2.0.0rc30
+        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
       - name: new
         id: new
         continue-on-error: true
@@ -278,87 +294,11 @@ jobs:
           R: ${{ toJSON(steps.new) }}
         run: echo "RESULT ${{ matrix.image }} $(echo "$R" | tr -d '\n ')"
 
-  permissions:
-    if: github.event_name == 'push'
-    strategy:
-      fail-fast: false
-      matrix:
-        token: [read-only, none]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: cpp-linter/cpp-linter-action
-          ref: ${{ env.NEW_REF }}
-          path: .action
-          persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc29 (new only)
-        if: ${{ true }}
-        shell: bash
-        run: cp .github/rc29-pin/pyproject.toml .github/rc29-pin/uv.lock .action/
-      - name: new
-        id: new
-        continue-on-error: true
-        uses: ./.action
-        env:
-          GITHUB_TOKEN: ${{ matrix.token == 'read-only' && secrets.GITHUB_TOKEN || '' }}
-        with:
-          ignore: .github|.action
-          thread-comments: 'true'
-          step-summary: true
-      - name: Report
-        if: always()
-        shell: bash
-        env:
-          R: ${{ toJSON(steps.new) }}
-        run: |
-          echo "RESULT token=${{ matrix.token }} $(jq -c '{outcome, out: .outputs}' <<< "$R")"
+  # ---- pull_request event (PR into e2e/rc30-base-*) ----
 
-  make-pr-branches:
-    # Branches for real PRs (opened by a person, so that workflows run on them).
-    # Already made by run 46181741997 (PRs #89 and #90).
-    if: false
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Create the PR branches
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # pure rename (gbf rename fix), a new file without a final newline (rs#574),
-          # multi-line clang-tidy fixes (rs#582), more than 10 warnings (rs#583),
-          # an edited Latin-1 file (rs#573), small format edits.
-          git mv src/demo.cpp src/moved_demo.cpp
-          printf '#include <cstdio>\nint added(){\n  int   x=1;\n  printf("%%d",x);\n  return x;}' > src/no_final_newline.cpp
-          {
-            printf 'int fixits(int x, int *p) {\n'
-            printf '  if (p == 0)\n    return 0;\n'
-            printf '  if (x > 1)\n    return 1;\n  else\n    return 2;\n}\n'
-          } > src/fixits.cpp
-          printf '  // touched\n' >> cap/many.cpp
-          printf 'int   edited_latin1( ){return 3;}\n' >> stress/latin1.cpp
-          printf 'int   edited_space( ){return 1;}\n' >> "stress/with space.cpp"
-          # a top-level file whose name starts with `-` (rs#600)
-          printf 'int   top_dash( ){return 1;}\n' > ./-top.cpp
-          # an include that cannot be found without a compilation database (rs#614)
-          printf '#include "missing_lib.h"\nint use_two(){return lib_value();}\n' > incdemo/use2.cpp
-          git add -A
-          git commit -m "test: rc.29 PR fixture"
-          for a in new old; do
-            git push origin "HEAD:refs/heads/e2e/rc29-$a-${GITHUB_RUN_ID}"
-          done
-          echo "branches: e2e/rc29-new-${GITHUB_RUN_ID} e2e/rc29-old-${GITHUB_RUN_ID}"
-
-  pr-lint:
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'e2e/rc29-')
+  pr-defaults:
+    # v3 defaults, nothing set: one thread comment that is updated on each push.
+    if: github.event_name == 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -374,39 +314,111 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cpp-linter/cpp-linter-action
-          ref: ${{ startsWith(github.head_ref, 'e2e/rc29-new-') && env.NEW_REF || env.OLD_REF }}
+          ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc29 (new only)
-        if: ${{ startsWith(github.head_ref, 'e2e/rc29-new-') }}
+      - name: Pin cpp-linter 2.0.0rc30
         shell: bash
-        run: cp .github/rc29-pin/pyproject.toml .github/rc29-pin/uv.lock .action/
-      - name: lint
+        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
+      - name: lint (defaults)
         id: lint
         continue-on-error: true
         uses: ./.action
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          ignore: .github|.action
-          lines-changed-only: true
-          step-summary: true
-          summary-output-file: .out/pr.md
+          # only ubuntu posts the comment, so there is one
           thread-comments: ${{ matrix.os == 'ubuntu-latest' && 'update' || 'false' }}
-          pr-review: ${{ matrix.os == 'ubuntu-latest' }}
-          file-annotations: ${{ matrix.os == 'ubuntu-latest' }}
+          summary-output-file: .out/pr.md
       - name: Report
         if: always()
         shell: bash
         env:
           R: ${{ toJSON(steps.lint) }}
         run: |
-          echo "RESULT ${{ matrix.os }} ${{ github.head_ref }} $(jq -c '{outcome, out: .outputs}' <<< "$R")"
+          echo "RESULT pr-defaults ${{ matrix.os }} $(jq -c '{outcome, out: .outputs}' <<< "$R")"
           cat .out/pr.md || true
 
+  pr-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cpp-linter/cpp-linter-action
+          ref: ${{ env.ACTION_REF }}
+          path: .action
+          persist-credentials: false
+      - name: Pin cpp-linter 2.0.0rc30
+        shell: bash
+        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
+      - name: lint (pr-review)
+        id: lint
+        continue-on-error: true
+        uses: ./.action
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          thread-comments: 'false'
+          file-annotations: false
+          pr-review: true
+      - name: Report
+        if: always()
+        shell: bash
+        env:
+          R: ${{ toJSON(steps.lint) }}
+        run: |
+          echo "RESULT pr-review $(jq -c '{outcome, out: .outputs}' <<< "$R")"
+
+  pr-fork-sim:
+    # What a PR from a fork gets: a read-only token. Comment and review must not be posted
+    # and the step must not fail.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cpp-linter/cpp-linter-action
+          ref: ${{ env.ACTION_REF }}
+          path: .action
+          persist-credentials: false
+      - name: Pin cpp-linter 2.0.0rc30
+        shell: bash
+        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
+      - name: lint (read-only token)
+        id: lint
+        continue-on-error: true
+        uses: ./.action
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          thread-comments: update
+          pr-review: true
+          summary-output-file: .out/fork.md
+      - name: Report
+        if: always()
+        shell: bash
+        env:
+          R: ${{ toJSON(steps.lint) }}
+        run: |
+          echo "RESULT pr-fork-sim $(jq -c '{outcome, out: .outputs}' <<< "$R")"
+          ls -la .out || true
+
   pr-auto-fix:
-    needs: pr-lint
-    if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'e2e/rc29-')
+    needs: [pr-defaults, pr-review, pr-fork-sim]
+    if: always() && github.event_name == 'pull_request' && github.event.action == 'opened'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -417,13 +429,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: cpp-linter/cpp-linter-action
-          ref: ${{ startsWith(github.head_ref, 'e2e/rc29-new-') && env.NEW_REF || env.OLD_REF }}
+          ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc29 (new only)
-        if: ${{ startsWith(github.head_ref, 'e2e/rc29-new-') }}
+      - name: Pin cpp-linter 2.0.0rc30
         shell: bash
-        run: cp .github/rc29-pin/pyproject.toml .github/rc29-pin/uv.lock .action/
+        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
       - name: auto-fix
         id: fix
         continue-on-error: true
@@ -431,8 +442,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          ignore: .github|.action
-          lines-changed-only: true
+          thread-comments: 'false'
           auto-fix: true
           auto-fix-git-user: github-actions[bot]
           auto-fix-git-email: 41898282+github-actions[bot]@users.noreply.github.com
@@ -442,7 +452,7 @@ jobs:
         env:
           R: ${{ toJSON(steps.fix) }}
         run: |
-          echo "RESULT auto-fix ${{ github.head_ref }} $(jq -c '{outcome, out: .outputs}' <<< "$R")"
+          echo "RESULT auto-fix $(jq -c '{outcome, out: .outputs}' <<< "$R")"
           git log --oneline -3
           git status --short
           git show --stat HEAD
