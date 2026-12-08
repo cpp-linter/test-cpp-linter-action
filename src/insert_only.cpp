@@ -1,4 +1,5 @@
 #include <cstdlib>
-int insert_only() {
-  return EXIT_SUCCESS;
+static int insert_only()
+{
+    return EXIT_SUCCESS;
 }
