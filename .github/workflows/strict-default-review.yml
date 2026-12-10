@@ -1,0 +1,80 @@
+name: strict-default review e2e
+on:
+  push:
+    branches: [claude/project-thread-u8c023]
+    paths: ['.github/workflows/strict-default-review.yml']
+permissions:
+  contents: read
+jobs:
+  auto-fix-default:
+    # auto-fix.yml recipe, strict not set: the step fails but the fix must be committed.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@065d68a1744b823c7d178120ced5435645ea3cbe
+        id: linter
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          style: file
+          tidy-checks: '-*'
+          files-changed-only: false
+          lines-changed-only: false
+          auto-fix: 'true'
+          thread-comments: false
+      - name: Report
+        if: ${{ !cancelled() }}
+        run: |
+          echo "outcome=${{ steps.linter.outcome }} checks-failed=${{ steps.linter.outputs.checks-failed }} fix-patch-path=${{ steps.linter.outputs.fix-patch-path }}"
+          git fetch -q origin "$GITHUB_REF_NAME"
+          echo "branch head now: $(git log -1 --format='%h %an: %s' FETCH_HEAD)"
+
+  fork-lint-recipe:
+    # fork-PR-comments-lint.yml recipe as written in PR #551 (no continue-on-error).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cpp-linter/cpp-linter-action@065d68a1744b823c7d178120ced5435645ea3cbe
+        id: linter
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          style: file
+          tidy-checks: ''
+          files-changed-only: false
+          lines-changed-only: false
+          thread-comments: false
+          sarif-file: cpp-linter.sarif
+          summary-output-file: ${{ runner.temp }}/cpp-linter-comment/comment.md
+      - name: Save the pull request number
+        if: ${{ !cancelled() }}
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || '0' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cpp-linter-comment"
+          echo "$PR_NUMBER" > "$RUNNER_TEMP/cpp-linter-comment/pr-number.txt"
+          ls -la "$RUNNER_TEMP/cpp-linter-comment" cpp-linter.sarif
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: cpp-linter-comment
+          path: ${{ runner.temp }}/cpp-linter-comment/
+          retention-days: 1
+
+  check-artifact:
+    needs: fork-lint-recipe
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cpp-linter-comment
+          path: art
+      - run: |
+          echo "fork-lint-recipe result: ${{ needs.fork-lint-recipe.result }}"
+          ls -la art; head -c 400 art/comment.md
