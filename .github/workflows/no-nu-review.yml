@@ -33,7 +33,7 @@ jobs:
           cd .. && rm -rf rs
       - name: version '' (system tools), cache on
         id: empty
-        uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-v61i23
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +47,7 @@ jobs:
           strict: false
       - name: strict default, auto-fix on Windows
         id: strict
-        uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-v61i23
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -60,7 +60,7 @@ jobs:
           auto-fix: ${{ runner.os == 'Windows' }}
       - name: version with a comma (documented form)
         id: comma
-        uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-v61i23
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
