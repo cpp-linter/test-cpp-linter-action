@@ -1,0 +1,82 @@
+name: no-nu review e2e
+on:
+  pull_request:
+    branches: [claude/project-thread-v61i23-base]
+permissions:
+  contents: write
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      # cpp-linter-rs#637 is merged but not released: build main and put it
+      # where the action's install step looks first.
+      - uses: actions/checkout@v7
+        with:
+          repository: cpp-linter/cpp-linter-rs
+          ref: main
+          path: rs
+          persist-credentials: false
+      - name: Build cpp-linter from cpp-linter-rs main
+        shell: bash
+        run: |
+          cd rs
+          git log -1 --format='%h %s'
+          cargo build -q -p cpp-linter --features bin --bin cpp-linter
+          exe=cpp-linter; [ "$RUNNER_OS" = Windows ] && exe=cpp-linter.exe
+          dest="$RUNNER_TEMP/cpp-linter-action/bin/2.0.0-rc.30"
+          mkdir -p "$dest" && cp "target/debug/$exe" "$dest/$exe"
+          cd .. && rm -rf rs
+      - name: version '' (system tools), cache on
+        id: empty
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          version: ''
+          style: llvm
+          tidy-checks: '-*'
+          files-changed-only: false
+          lines-changed-only: false
+          thread-comments: false
+          strict: false
+      - name: strict default, auto-fix on Windows
+        id: strict
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          style: llvm
+          tidy-checks: '-*'
+          files-changed-only: false
+          lines-changed-only: false
+          thread-comments: false
+          auto-fix: ${{ runner.os == 'Windows' }}
+      - name: version with a comma (documented form)
+        id: comma
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          version: '>=17, <24'
+          style: llvm
+          tidy-checks: '-*'
+          files-changed-only: false
+          lines-changed-only: false
+          thread-comments: false
+          strict: false
+      - name: Report
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          echo "empty  -> outcome=${{ steps.empty.outcome }} checks-failed=${{ steps.empty.outputs.checks-failed }}"
+          echo "strict -> outcome=${{ steps.strict.outcome }} checks-failed=${{ steps.strict.outputs.checks-failed }} patch=${{ steps.strict.outputs.fix-patch-path }}"
+          echo "comma  -> outcome=${{ steps.comma.outcome }} checks-failed=${{ steps.comma.outputs.checks-failed }}"
+          git log -2 --format='%h %an %s'
