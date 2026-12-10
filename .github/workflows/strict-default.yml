@@ -1,4 +1,4 @@
-name: no-nu e2e
+name: no-nu e2e (download)
 on:
   push:
     branches: [claude/project-thread-wy8mce]
@@ -13,23 +13,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      # cpp-linter-rs#637 is not released yet: build it and put it where the
-      # action's install step looks first, so the download is skipped.
-      - uses: actions/checkout@v7
-        with:
-          repository: cpp-linter/cpp-linter-rs
-          ref: claude/project-thread-wy8mce
-          path: rs
-          persist-credentials: false
-      - name: Build cpp-linter from cpp-linter-rs#637
-        shell: bash
-        run: |
-          cd rs
-          cargo build -q -p cpp-linter --features bin --bin cpp-linter
-          exe=cpp-linter; [ "$RUNNER_OS" = Windows ] && exe=cpp-linter.exe
-          dest="$RUNNER_TEMP/cpp-linter-action/bin/2.0.0-rc.30"
-          mkdir -p "$dest" && cp "target/debug/$exe" "$dest/$exe"
-          rm -rf target
       - name: strict not set, auto-fix on Linux
         id: strict
         uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce-no-nu
@@ -43,7 +26,6 @@ jobs:
           lines-changed-only: false
           thread-comments: false
           ignore: rs|.github
-          auto-fix: ${{ runner.os == 'Linux' }}
           sarif-file: ${{ runner.temp }}/out.sarif
       - name: strict false
         id: loose
