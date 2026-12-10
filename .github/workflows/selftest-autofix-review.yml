@@ -2,7 +2,7 @@ name: self-test auto-fix (patched) e2e
 on:
   push:
     branches: [claude/project-thread-u8c023]
-    paths: ['.github/workflows/selftest-autofix-review.yml']
+    paths: ['.github/workflows/selftest-autofix-review.yml', 'docs/**']
 permissions:
   contents: read
 jobs:
@@ -12,15 +12,12 @@ jobs:
       EXPECTED_MSG: 'style: apply clang-format and clang-tidy fixes [self-test]'
       EXPECTED_AUTHOR: 'cpp-linter-self-test <self-test@users.noreply.github.com>'
     steps:
-      - name: Checkout the action repo at the review commit
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          repository: cpp-linter/cpp-linter-action
-          ref: claude/project-thread-u8c023
           persist-credentials: false
 
       - name: Self test auto-fix
-        uses: ./
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-u8c023
         id: linter
         # The default `strict: true` fails this step because there is something to fix;
         # the next step checks that, and that the fixes were still committed.
@@ -36,7 +33,7 @@ jobs:
           tidy-checks: '-*'  # no clang-tidy, no compilation database needed
           files-changed-only: false
           lines-changed-only: false
-          ignore: build|venv
+          ignore: build|venv|src|cpp-linter-action
           version: '16'
           verbosity: debug
           thread-comments: false
