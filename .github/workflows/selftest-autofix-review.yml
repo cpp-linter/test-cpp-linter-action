@@ -1,0 +1,100 @@
+name: self-test auto-fix (patched) e2e
+on:
+  push:
+    branches: [claude/project-thread-u8c023]
+    paths: ['.github/workflows/selftest-autofix-review.yml']
+permissions:
+  contents: read
+jobs:
+  auto-fix:
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED_MSG: 'style: apply clang-format and clang-tidy fixes [self-test]'
+      EXPECTED_AUTHOR: 'cpp-linter-self-test <self-test@users.noreply.github.com>'
+    steps:
+      - name: Checkout the action repo at the review commit
+        uses: actions/checkout@v7
+        with:
+          repository: cpp-linter/cpp-linter-action
+          ref: claude/project-thread-u8c023
+          persist-credentials: false
+
+      - name: Self test auto-fix
+        uses: ./
+        id: linter
+        # The default `strict: true` fails this step because there is something to fix;
+        # the next step checks that, and that the fixes were still committed.
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          style: file
+          auto-fix: 'true'
+          auto-fix-commit-msg: ${{ env.EXPECTED_MSG }}
+          auto-fix-git-user: cpp-linter-self-test
+          auto-fix-git-email: self-test@users.noreply.github.com
+          tidy-checks: '-*'  # no clang-tidy, no compilation database needed
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: build|venv
+          version: '16'
+          verbosity: debug
+          thread-comments: false
+          file-annotations: false
+          step-summary: false
+
+      - name: Assert auto-fix committed the formatting changes
+        env:
+          FORMAT_CHECKS_FAILED: ${{ steps.linter.outputs.clang-format-checks-failed }}
+          LINTER_OUTCOME: ${{ steps.linter.outcome }}
+        run: |
+          set -euo pipefail
+
+          if [ "$LINTER_OUTCOME" != "failure" ]; then
+            echo "::error title=auto-fix::the step ended with '$LINTER_OUTCOME'; with the default strict it must fail"
+            exit 1
+          fi
+
+          echo "::group::Tip commit after auto-fix"
+          git --no-pager log -1 --pretty=fuller --stat
+          echo "::endgroup::"
+
+          subject="$(git log -1 --pretty=%s)"
+          if [ "$subject" != "$EXPECTED_MSG" ]; then
+            echo "::error title=auto-fix::tip commit is '$subject', expected the auto-fix commit '$EXPECTED_MSG'"
+            exit 1
+          fi
+
+          author="$(git log -1 --pretty='%an <%ae>')"
+          if [ "$author" != "$EXPECTED_AUTHOR" ]; then
+            echo "::error title=auto-fix::commit author is '$author', expected '$EXPECTED_AUTHOR'"
+            exit 1
+          fi
+
+          changed="$(git show --pretty=format: --name-only HEAD | sed '/^$/d')"
+          if [ -z "$changed" ]; then
+            echo "::error title=auto-fix::the auto-fix commit is empty; clang-format changed nothing"
+            exit 1
+          fi
+
+          if stray="$(printf '%s\n' "$changed" | grep -v '^docs/examples/demo/')"; then
+            echo "::error title=auto-fix::commit touched files outside docs/examples/demo:"
+            printf '%s\n' "$stray"
+            exit 1
+          fi
+
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "::error title=auto-fix::tracked files are still modified after the commit:"
+            git status --porcelain --untracked-files=no
+            exit 1
+          fi
+
+          # The outputs count the findings from before the fix.
+          failed="$FORMAT_CHECKS_FAILED"
+          if [ "${failed:-0}" = "0" ]; then
+            echo "::error title=auto-fix::clang-format-checks-failed is 0, but auto-fix committed changes"
+            exit 1
+          fi
+
+          echo "auto-fix committed $(printf '%s\n' "$changed" | wc -l) file(s) as expected"
+
