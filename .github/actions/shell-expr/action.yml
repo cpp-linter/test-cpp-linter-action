@@ -1,0 +1,7 @@
+name: shell expression test
+description: test
+runs:
+  using: composite
+  steps:
+    - shell: ${{ runner.os == 'Windows' && 'pwsh' || 'bash' }}
+      run: echo "hello from $0 $PSVersionTable"

@@ -1,43 +1,16 @@
-name: strict-default e2e
+name: shell-expr test
 on:
   push:
     branches: [claude/project-thread-wy8mce]
 permissions:
   contents: read
 jobs:
-  strict-not-set:
-    runs-on: ubuntu-latest
+  t:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce
-        id: linter
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          style: llvm
-          tidy-checks: '-*'
-          files-changed-only: false
-          lines-changed-only: false
-          thread-comments: false
-      - name: Report
-        if: ${{ !cancelled() }}
-        run: echo "strict not set -> outcome=${{ steps.linter.outcome }} checks-failed=${{ steps.linter.outputs.checks-failed }}"
-  strict-false:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@claude/project-thread-wy8mce
-        id: linter
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          style: llvm
-          tidy-checks: '-*'
-          files-changed-only: false
-          lines-changed-only: false
-          thread-comments: false
-          strict: false
-      - name: Report
-        if: ${{ !cancelled() }}
-        run: echo "strict false -> outcome=${{ steps.linter.outcome }} checks-failed=${{ steps.linter.outputs.checks-failed }}"
+      - uses: ./.github/actions/shell-expr
