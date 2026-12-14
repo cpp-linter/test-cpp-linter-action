@@ -1,4 +1,4 @@
-name: rs rc.30 test (now: action v3.0.0-rc0 with rc.31)
+name: "rs rc.30 test (now action v3.0.0-rc0 with rc.31)"
 
 # Temporary test: cpp-linter-action v3 (branch v3.0.0-rc0) with cpp-linter 2.0.0rc30
 # (= cpp-linter-rs v2.0.0-rc.30, pin files in .github/rc30-pin copied over the action checkout)
