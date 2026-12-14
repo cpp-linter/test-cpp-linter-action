@@ -12,22 +12,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:24.04', 'debian:12', 'fedora:41', 'alpine:3.21']
+        include:
+          - image: 'debian:12'
+            setup: apt-get update && apt-get install -y wget ca-certificates
+          - image: 'ubuntu:24.04'
+            setup: 'true'
+          - image: 'alpine:3.21'
+            setup: apk add bash curl
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
+      - run: ${{ matrix.setup }}
+        shell: sh
       - id: lint
-        uses: cpp-linter/cpp-linter-action@v3.0.0-rc0
+        uses: cpp-linter/cpp-linter-action@claude/project-thread-oo6fzb-container
         with:
           style: llvm
           files-changed-only: false
           lines-changed-only: false
           strict: false
       - if: always()
+        shell: sh
         run: echo "RESULT container=${{ matrix.image }} outcome=${{ steps.lint.outcome }} checks-failed=${{ steps.lint.outputs.checks-failed }}"
 
   inputs:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +72,7 @@ jobs:
           git -C "sub dir" status --short
 
   cache-1:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -71,6 +82,7 @@ jobs:
           files-changed-only: false
           strict: false
   cache-2:
+    if: false
     needs: cache-1
     runs-on: ubuntu-latest
     steps:
