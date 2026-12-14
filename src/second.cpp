@@ -1,1 +1,1 @@
-int   second_push( ){return 2;}
+static int second_push() { return 2; }

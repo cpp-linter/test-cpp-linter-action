@@ -1,2 +1,7 @@
-#include <cstdio>
-int  add(int a,int b){if(a) return a+b; return b;}
+static int add(int a, int b)
+{
+    if (a != 0) {
+        return a + b;
+    }
+    return b;
+}
