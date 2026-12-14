@@ -1,0 +1,82 @@
+name: action v3 cases (v3.0.0-rc0)
+# Temporary test of cpp-linter-action v3.0.0-rc0 (rs 2.0.0-rc.31 binary).
+on:
+  push:
+    branches: [claude/project-thread-oo6fzb]
+permissions:
+  contents: read
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+jobs:
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12', 'fedora:41', 'alpine:3.21']
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: lint
+        uses: cpp-linter/cpp-linter-action@v3.0.0-rc0
+        with:
+          style: llvm
+          files-changed-only: false
+          lines-changed-only: false
+          strict: false
+      - if: always()
+        run: echo "RESULT container=${{ matrix.image }} outcome=${{ steps.lint.outcome }} checks-failed=${{ steps.lint.outputs.checks-failed }}"
+
+  inputs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: sub dir
+      - id: lint
+        uses: cpp-linter/cpp-linter-action@v3.0.0-rc0
+        with:
+          repo-root: sub dir
+          style: llvm
+          tidy-checks: '-*,readability-*'
+          extra-args: -std=c++14 -Wall
+          ignore: build|.github
+          files-changed-only: false
+          lines-changed-only: false
+          verbosity: debug
+          summary-output-file: ${{ runner.temp }}/summary.md
+          strict: false
+      - if: always()
+        shell: bash
+        env:
+          OUT: ${{ toJSON(steps.lint.outputs) }}
+          SUMMARY: ${{ runner.temp }}/summary.md
+        run: |
+          echo "RESULT inputs os=${{ matrix.os }} outcome=${{ steps.lint.outcome }}"
+          echo "$OUT"
+          ls -la "$SUMMARY" && head -c 600 "$SUMMARY"
+          git -C "sub dir" status --short
+
+  cache-1:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3.0.0-rc0
+        with:
+          version: '19'
+          files-changed-only: false
+          strict: false
+  cache-2:
+    needs: cache-1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3.0.0-rc0
+        with:
+          version: '19'
+          files-changed-only: false
+          strict: false

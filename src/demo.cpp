@@ -1,17 +1,17 @@
 /** This is a very ugly test code (doomed to fail linting) */
 #include "demo.hpp"
-#include <cstddef>
 #include <cstdio>
+#include <cstddef>
 
 // using size_t from cstddef
-static size_t dummyFunc(size_t i) { return i; }
+size_t dummyFunc(size_t i) { return i; }
 
-int main() {
-  for (;;) {
-    break;
-  }
+int main()
+{
+    for (;;)
+        break;
 
-  printf("Hello world!\n");
+    printf("Hello world!\n");
 
-  return 0;
+    return 0;
 }
