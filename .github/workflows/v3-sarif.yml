@@ -1,0 +1,37 @@
+name: action v3 code scanning (v3.0.0-rc0)
+# Temporary test: the "GitHub code scanning" recipe from the v3 docs.
+on:
+  push:
+    branches: [claude/project-thread-oo6fzb]
+jobs:
+  cpp-linter:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3.0.0-rc0
+        id: linter
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          style: file
+          tidy-checks: ''
+          lines-changed-only: false
+          files-changed-only: ${{ github.event_name == 'pull_request' }}
+          sarif-file: cpp-linter.sarif
+          thread-comments: false
+      - name: Show the SARIF summary
+        if: ${{ !cancelled() }}
+        run: |
+          jq -r '"version=\(.version) tool=\(.runs[0].tool.driver.name) \(.runs[0].tool.driver.version // "") results=\(.runs[0].results|length)"' cpp-linter.sarif
+          jq -r '.runs[0].results[] | "\(.ruleId) \(.level) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"' cpp-linter.sarif | head -20
+      - name: Upload to code scanning
+        if: ${{ !cancelled() }}
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: cpp-linter.sarif
+          category: cpp-linter
