@@ -141,6 +141,8 @@ jobs:
       # Only one job posts to the PR, so that the jobs do not overwrite each other's feedback.
       - name: Run the action under test
         id: linter
+        # v3 fails this step on findings by default (input `strict`); the next step checks that.
+        continue-on-error: true
         uses: ./.e2e-action
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -157,6 +159,20 @@ jobs:
           file-annotations: ${{ matrix.os == 'ubuntu-latest' }}
           tidy-review: ${{ matrix.os == 'ubuntu-latest' }}
           format-review: ${{ matrix.os == 'ubuntu-latest' }}
+
+      - name: Check that the step failed only if the action has strict mode
+        if: always()
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.linter.outcome }}
+        run: |
+          # The fixture has findings: v3 (`strict` defaults to true) must fail the step, v2 must not.
+          expected=success
+          if awk '/^  strict:/{f=1} f&&/default:/{print;exit}' .e2e-action/action.yml | grep -q true; then
+            expected=failure
+          fi
+          echo "Step outcome: $OUTCOME, expected: $expected"
+          [[ "$OUTCOME" == "$expected" ]]
 
       - name: Record the outputs
         id: result

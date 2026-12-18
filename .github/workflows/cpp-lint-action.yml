@@ -76,6 +76,8 @@ jobs:
           thread-comments: ${{ matrix.clang-version == '17' && 'update' }}
           file-annotations: ${{ matrix.clang-version == '17' }}
           extra-args: -std=c++14 -Wall
+          # the demo has findings; let the next step print the counts instead of failing here
+          strict: false
 
       - name: Fail fast?!
         # if: steps.linter.outputs.checks-failed > 0
