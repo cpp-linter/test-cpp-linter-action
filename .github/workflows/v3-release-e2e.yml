@@ -1,0 +1,55 @@
+name: action v3.0.0 release test (uses @v3)
+# Temporary: what users get with `uses: cpp-linter/cpp-linter-action@v3`.
+on:
+  push:
+    branches: [claude/project-thread-uoyokk]
+permissions:
+  contents: write
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+jobs:
+  runners:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: defaults
+        uses: cpp-linter/cpp-linter-action@v3
+        continue-on-error: true
+        with:
+          files-changed-only: false
+          sarif-file: ${{ runner.temp }}/out.sarif
+      - id: relaxed
+        uses: cpp-linter/cpp-linter-action@v3
+        with:
+          version: '21'
+          style: llvm
+          files-changed-only: false
+          lines-changed-only: false
+          strict: false
+      - if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          echo "RESULT os=${{ matrix.os }} defaults=${{ steps.defaults.outcome }}/${{ steps.defaults.outputs.checks-failed }} relaxed=${{ steps.relaxed.outcome }}/${{ steps.relaxed.outputs.checks-failed }} sarif=$(test -s "$RUNNER_TEMP/out.sarif" && echo written || echo missing)"
+          ls "$RUNNER_TEMP/cpp-linter-action/bin/"
+  auto-fix:
+    needs: runners
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: fix
+        uses: cpp-linter/cpp-linter-action@v3
+        with:
+          style: llvm
+          tidy-checks: '-*'
+          files-changed-only: false
+          lines-changed-only: false
+          strict: false
+          auto-fix: true
+      - run: |
+          git fetch -q origin "$GITHUB_REF_NAME"
+          echo "RESULT auto-fix remote head: $(git log -1 --format=%s FETCH_HEAD)"
