@@ -1,8 +1,7 @@
-name: "rs rc.30 test (now action v3.0.0-rc0 with rc.31)"
+name: "action v3 pre-release test (main, cpp-linter 2.0.0)"
 
-# Temporary test: cpp-linter-action v3 (branch v3.0.0-rc0) with cpp-linter 2.0.0rc30
-# (= cpp-linter-rs v2.0.0-rc.30, pin files in .github/rc30-pin copied over the action checkout)
-# next to the same action with 2.0.0rc29 (.github/rc29-pin). Every case prints one
+# Temporary test: cpp-linter-action main (v3, cpp-linter 2.0.0) before the v3.0.0 release.
+# Every case prints one
 # `RESULT ...` line and the step summary, so runs can be compared from the logs.
 # Push jobs run only when the head commit message has [cases] / [base].
 
@@ -15,7 +14,7 @@ on:
 permissions: {}
 
 env:
-  ACTION_REF: v3.0.0-rc0
+  ACTION_REF: main
 
 jobs:
   make-base:
@@ -36,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
-        pin: [rc30, rc29]
+        pin: [main]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -52,9 +51,6 @@ jobs:
           ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter
-        shell: bash
-        run: cp .github/${{ matrix.pin }}-pin/pyproject.toml .github/${{ matrix.pin }}-pin/uv.lock .action/
 
       - name: clean (src only)
         id: clean
@@ -274,8 +270,6 @@ jobs:
           ref: ${{ env.ACTION_REF }}
           path: .action
           persist-credentials: false
-      - name: Pin cpp-linter 2.0.0rc30
-        run: cp .github/rc30-pin/pyproject.toml .github/rc30-pin/uv.lock .action/
       - name: new
         id: new
         continue-on-error: true
