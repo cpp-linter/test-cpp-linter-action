@@ -1,4 +1,4 @@
-name: "action v3 pre-release test (main, cpp-linter 2.0.0)"
+name: "action v3.0.0 release test (@v3)"
 
 # Temporary test: cpp-linter-action main (v3, cpp-linter 2.0.0) before the v3.0.0 release.
 # Every case prints one
@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 env:
-  ACTION_REF: main
+  ACTION_REF: v3
 
 jobs:
   make-base:
@@ -35,7 +35,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
-        pin: [main]
+        pin: [v3]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
