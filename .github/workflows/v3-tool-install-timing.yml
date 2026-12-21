@@ -1,4 +1,4 @@
-name: action v3 tool install timing
+name: rs 2.0.0 source text in the log
 on:
   push:
     branches: [claude/project-thread-iwnimm]
@@ -7,38 +7,14 @@ permissions:
   contents: read
 
 jobs:
-  two-versions:
-    # Two different versions in one job (cpp-linter-action#265), both not preinstalled.
+  source-text:
+    # Is a source line that looks like a workflow command run when the patch is shown?
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: ls /etc/apt/sources.list.d
-      - uses: cpp-linter/cpp-linter-action@v3
-        with: {version: '22', strict: false, lines-changed-only: false, files-changed-only: false, thread-comments: false}
-      - run: ls /etc/apt/sources.list.d; dpkg -l | grep -ci llvm || true
-      - uses: cpp-linter/cpp-linter-action@v3
-        with: {version: '23', strict: false, lines-changed-only: false, files-changed-only: false, thread-comments: false}
-      - run: ls /etc/apt/sources.list.d; dpkg -l | grep -ci llvm || true
-
-  no-mod-sys:
-    # The same binary, but told not to use the system's package manager.
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Install the pinned cpp-linter 2.0.0
-        run: |
+      - run: |
           curl -fsSL -o c.tgz https://github.com/cpp-linter/cpp-linter-rs/releases/download/cpp-linter/v2.0.0/cpp-linter-x86_64-unknown-linux-musl.tar.gz
           echo "04e704da11959d85761d0ca1fa787170483d11ae100a1b1b0945ee596b1f0e6d  c.tgz" | sha256sum -c
           tar -xzf c.tgz cpp-linter
-      - name: First run (nothing cached)
-        env: {CPP_LINTER_CACHE: "${{ runner.temp }}/c"}
-        run: |
-          time ./cpp-linter --version 23 --no-mod-sys --style file --tidy-checks= --lines-changed-only false
-          du -sh "$CPP_LINTER_CACHE"
-      - name: Second run (cached)
-        env: {CPP_LINTER_CACHE: "${{ runner.temp }}/c"}
-        run: time ./cpp-linter --version 23 --no-mod-sys --style file --tidy-checks= --lines-changed-only false
+          mkdir w
+          printf '%s\n' '/*' '::error title=from-source-code::this line is a comment in a.cpp' '*/' 'int  bad   = 1;' > w/a.cpp
+      - run: ./cpp-linter --repo-root w --version 18 --no-mod-sys --style llvm --tidy-checks=-* --lines-changed-only false --gen-patch
