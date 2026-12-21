@@ -3,41 +3,24 @@ on:
   pull_request:
 permissions: { contents: read, pull-requests: read }
 jobs:
-  first:
+  host:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, windows-latest]
-    runs-on: ${{ matrix.os }}
+        ref: ['304e657953b1128e31ea6c6858915a41027bc058', '5bfbeabb8b4a5c868aaa0b4a610ff93414dc5820']
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/checkout@v7
-        with: { repository: cpp-linter/cpp-linter-action, ref: '5bfbeabb8b4a5c868aaa0b4a610ff93414dc5820', path: .action, persist-credentials: false }
+        with: { repository: cpp-linter/cpp-linter-action, ref: '${{ matrix.ref }}', path: .action, persist-credentials: false }
       - uses: ./.action
         id: linter
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        with: { style: llvm, version: 'latest', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
-      - run: echo "format=${{ steps.linter.outputs.clang-format-checks-failed }} tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }}"
-
-  second:
-    needs: first
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with: { repository: cpp-linter/cpp-linter-action, ref: '5bfbeabb8b4a5c868aaa0b4a610ff93414dc5820', path: .action, persist-credentials: false }
-      - uses: ./.action
-        id: linter
-        env: { GITHUB_TOKEN: '${{ github.token }}' }
-        with: { style: llvm, version: 'latest', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
+        with: { style: llvm, version: '22', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
       - run: echo "format=${{ steps.linter.outputs.clang-format-checks-failed }} tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }}"
 
   alpine:
-    needs: first
+    needs: host
     strategy:
       fail-fast: false
       matrix:
@@ -52,25 +35,6 @@ jobs:
       - uses: ./.action
         id: linter
         env: { GITHUB_TOKEN: '${{ github.token }}' }
-        with: { style: llvm, version: 'latest', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
-      - run: echo "format=${{ steps.linter.outputs.clang-format-checks-failed }} tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }}"
-
-  debian:
-    strategy:
-      fail-fast: false
-      matrix:
-        ref: ['v3.0.0', '5bfbeabb8b4a5c868aaa0b4a610ff93414dc5820']
-        gxx: ['', 'g++']
-    runs-on: ubuntu-latest
-    container: debian:12
-    steps:
-      - run: apt-get update -q && apt-get install -y -q curl ca-certificates git ${{ matrix.gxx }}
-      - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with: { repository: cpp-linter/cpp-linter-action, ref: '${{ matrix.ref }}', path: .action, persist-credentials: false }
-      - uses: ./.action
-        id: linter
-        env: { GITHUB_TOKEN: '${{ github.token }}' }
-        with: { style: llvm, version: '14', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
+        with: { style: llvm, version: '22', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
       - run: echo "format=${{ steps.linter.outputs.clang-format-checks-failed }} tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }}"
 
