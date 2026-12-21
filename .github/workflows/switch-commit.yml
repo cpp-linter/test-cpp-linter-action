@@ -1,0 +1,44 @@
+name: switch commit check
+on: { push: { branches: [claude/project-thread-iwnimm] } }
+permissions: { contents: read }
+env:
+  REPO_ROOT: .
+  ON_FAILURE: note.
+  FROM: ${{ github.sha }}
+  TO: b70e699f
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: fe289c71ad9bec74963652a9eb364ad05dd42adf, path: .action }
+      - run: |
+          $env:TO = 'b70e699f73fe68ca3b3bd5f86212f7d845c369e5'
+          & ./.action/scripts/switch-commit.ps1
+      - run: |
+          if ((git rev-parse HEAD) -ne 'b70e699f73fe68ca3b3bd5f86212f7d845c369e5') { throw 'not switched' }
+          Set-Content .git/hooks/post-checkout "#!/bin/sh`nexit 1"
+      - name: back, with a failing hook
+        run: |
+          $env:TO = $env:FROM; $env:FROM = 'b70e699f73fe68ca3b3bd5f86212f7d845c369e5'
+          & ./.action/scripts/switch-commit.ps1
+      - run: if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'not switched back' }
+      - name: no git
+        run: |
+          $env:PATH = 'C:\Windows\System32'
+          & ./.action/scripts/switch-commit.ps1
+      - name: no repository
+        run: |
+          $env:REPO_ROOT = $env:RUNNER_TEMP
+          & ./.action/scripts/switch-commit.ps1
+  ubuntu-2004:
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    steps:
+      - run: apt-get update -q && apt-get install -y -q git ca-certificates curl
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: fe289c71ad9bec74963652a9eb364ad05dd42adf, path: .action }
+      - run: git --version; TO=b70e699f73fe68ca3b3bd5f86212f7d845c369e5 bash .action/scripts/switch-commit.sh
