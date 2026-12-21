@@ -1,0 +1,141 @@
+name: action v3 PR head check
+on:
+  pull_request:
+permissions: {}
+jobs:
+  review:
+    strategy:
+      max-parallel: 1
+      matrix:
+        ref: ['v3.0.0', '304e657953b1128e31ea6c6858915a41027bc058']
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: write }
+    steps:
+      - uses: actions/checkout@v7
+      - run: "echo merge commit $(git rev-parse HEAD); sed -n '12p' src/demo.cpp"
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: '${{ matrix.ref }}', path: .action, persist-credentials: false }
+      - uses: ./.action
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with: { style: llvm, tidy-checks: '-*', pr-review: true, thread-comments: false, strict: false, verbosity: debug }
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"; sed -n '12p' src/demo.cpp
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.number }}/comments" --jq '.[]|{id,path,line,start_line,commit_id,body}'
+
+  runners:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest, windows-11-arm]
+        ref: ['v3.0.0', '304e657953b1128e31ea6c6858915a41027bc058']
+    runs-on: ${{ matrix.os }}
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: '${{ matrix.ref }}', path: .action, persist-credentials: false }
+      - uses: ./.action
+        id: linter
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with:
+          style: llvm
+          tidy-checks: 'bugprone-*,cppcoreguidelines-*'
+          thread-comments: false
+          strict: false
+          verbosity: debug
+      - shell: bash
+        run: |
+          echo "checks-failed=${{ steps.linter.outputs.checks-failed }} tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }} format=${{ steps.linter.outputs.clang-format-checks-failed }}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" && echo "HEAD is the merge commit"
+          du -sh "$RUNNER_TEMP/cpp-linter-action-cache"
+          ls /etc/apt/sources.list.d 2>/dev/null || true
+      - name: Every version without the package manager
+        if: matrix.ref != 'v3.0.0'
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/cpp-linter-action/bin/2.0.0/cpp-linter"
+          export CPP_LINTER_CACHE="$RUNNER_TEMP/versions"
+          unset GITHUB_ACTIONS
+          for v in 12 13 14 15 16 17 18 19 20 21 22 23; do
+            "$bin" --no-mod-sys --version $v --style llvm --tidy-checks='bugprone-*' --files-changed-only=false --lines-changed-only=false --extensions cpp > out.txt 2>&1; rc=$?
+            echo "v$v rc=$rc $(grep -aoE 'Found clang-(tidy|format) version [0-9.]+' out.txt | sort -u | tr '\n' ' ') $(grep -acE 'file not found' out.txt) missing headers; $(grep -aciE 'static binar' out.txt) static"
+            [ $rc -le 1 ] || tail -5 out.txt
+          done
+
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'ubuntu:22.04', 'alpine:3.22']
+        ref: ['v3.0.0', '304e657953b1128e31ea6c6858915a41027bc058']
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - run: if command -v apk; then apk add bash curl git; else apt-get update -q && apt-get install -y -q curl ca-certificates git; fi
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: '${{ matrix.ref }}', path: .action, persist-credentials: false }
+      - uses: ./.action
+        id: linter
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with: { style: llvm, tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, verbosity: debug }
+      - run: |
+          git config --global --add safe.directory '*'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" && echo "HEAD is the merge commit"
+          echo "tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }} format=${{ steps.linter.outputs.clang-format-checks-failed }}"
+
+  modes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions: { contents: read, pull-requests: read, security-events: write }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: 304e657953b1128e31ea6c6858915a41027bc058, path: .action, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { path: full, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { path: fix, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { path: dirty, persist-credentials: false }
+      - name: full clone in a subfolder
+        uses: ./.action
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with: { repo-root: full, style: llvm, tidy-checks: '-*', thread-comments: false, strict: false }
+      - run: |
+          test "$(git -C full rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C full rev-parse --is-shallow-repository)" = false
+      - name: auto-fix
+        uses: ./.action
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with: { repo-root: fix, style: llvm, tidy-checks: '-*', thread-comments: false, strict: false, auto-fix: true }
+      - run: |
+          test "$(git -C fix rev-parse HEAD^)" = "${{ github.event.pull_request.head.sha }}"
+          git -C fix show --format=%an -U0
+      - run: echo '// local change' >> dirty/src/demo.cpp
+      - name: local change
+        uses: ./.action
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with: { repo-root: dirty, style: llvm, tidy-checks: '-*', thread-comments: false, strict: false }
+      - run: test "$(git -C dirty rev-parse HEAD)" = "$GITHUB_SHA"
+
+  sarif:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: 304e657953b1128e31ea6c6858915a41027bc058, path: .action, persist-credentials: false }
+      - uses: ./.action
+        env: { GITHUB_TOKEN: '${{ github.token }}' }
+        with: { style: '', tidy-checks: 'bugprone-*,cppcoreguidelines-*', thread-comments: false, strict: false, lines-changed-only: false, sarif-file: cpp-linter.sarif }
+      - run: |
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          jq -c '.runs[].results[]|[.ruleId,.locations[0].physicalLocation.artifactLocation.uri,.locations[0].physicalLocation.region.startLine]' cpp-linter.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        env: { ACTIONS_STEP_DEBUG: 'true' }
+        with: { sarif_file: cpp-linter.sarif, category: cpp-linter-pr-head }

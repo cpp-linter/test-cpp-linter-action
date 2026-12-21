@@ -9,7 +9,7 @@ size_t dummyFunc(size_t i) { return i; }
 int main()
 {
     for (;;)
-        break;
+        { puts("from the pull request");  break; }
 
     printf("Hello world!\n");
 
