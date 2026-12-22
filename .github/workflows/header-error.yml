@@ -1,0 +1,22 @@
+name: Header error test
+on:
+  push:
+    branches: [claude/project-thread-pqgrvd]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3
+        id: linter
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          style: ''
+          tidy-checks: '-*,modernize-use-nullptr'
+          files-changed-only: false
+          lines-changed-only: false
+          ignore: '|!src/header_error.cpp'
+      - run: echo "checks-failed=${{ steps.linter.outputs.checks-failed }}"
