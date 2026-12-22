@@ -35,8 +35,10 @@ def configure(folder, *args):
         return []
     with open(os.path.join(folder, "build", "compile_commands.json"), encoding="utf-8") as f:
         entries = json.load(f)
-    print("  sample:", entries[-1]["command"][:1100])
-    files = dict.fromkeys(os.path.relpath(os.path.join(e["directory"], e["file"]), folder) for e in entries)
+    paths = [os.path.normpath(os.path.join(e["directory"], e["file"])) for e in entries]
+    mine = [(p, e) for p, e in zip(paths, entries) if p.startswith(os.path.normpath(folder) + os.sep)]
+    print("  entries:", len(entries), "sample:", mine[-1][1]["command"][:1100])
+    files = dict.fromkeys(os.path.relpath(p, folder) for p, _ in mine)
     return [f for f in files if not f.startswith(("build", ".."))]
 
 
