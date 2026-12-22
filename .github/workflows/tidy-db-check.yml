@@ -1,0 +1,43 @@
+name: clang-tidy hook on real databases
+
+on:
+  push:
+    branches: [claude/project-thread-dmkwou]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      BEFORE: e83171c
+      AFTER: 5d6ac0a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install both versions of the hook
+        shell: bash
+        run: |
+          pip install -q ninja "cmake>=4"
+          for v in main fix; do
+            ref=$BEFORE; [ $v = fix ] && ref=$AFTER
+            python -m venv "$RUNNER_TEMP/$v"
+            "$RUNNER_TEMP/$v/Scripts/python" -m pip install -q "git+https://github.com/cpp-linter/cpp-linter-hooks@$ref"
+          done
+      - name: Check
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          set CC=cl
+          set CXX=cl
+          python -X utf8 tidy-db-check\check.py "%RUNNER_TEMP%\w" "main=%RUNNER_TEMP%\main\Scripts\clang-tidy-hook.exe" "fix=%RUNNER_TEMP%\fix\Scripts\clang-tidy-hook.exe"
