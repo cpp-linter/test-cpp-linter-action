@@ -5,56 +5,61 @@ permissions:
   pull-requests: write
 jobs:
   no-token:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@claude/project-thread-7uybj8
+        with:
+          tidy-checks: '-*'
+  # One finding: the comment and the review are posted with the job's token.
+  no-token-findings:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@v3
+      - uses: cpp-linter/cpp-linter-action@claude/project-thread-7uybj8
         with:
           tidy-checks: '-*'
-  no-token-comments-off:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@v3
-        with:
-          tidy-checks: '-*'
-          thread-comments: false
-  no-token-v2:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@v2
-        with:
-          tidy-checks: '-*'
-          style: file
-  token:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tidy-checks: '-*'
-  read-only-token-with-findings:
+          style: GNU
+          pr-review: true
+          strict: false
+  no-token-read-only:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     steps:
       - uses: actions/checkout@v7
-      - uses: cpp-linter/cpp-linter-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: cpp-linter/cpp-linter-action@claude/project-thread-7uybj8
         with:
           tidy-checks: '-*'
           style: GNU
           strict: false
-  fallback:
+  # A bad token must fail: it proves that the workflow's token is used.
+  own-token-step:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/token
-      - uses: ./.github/actions/token
+      - uses: cpp-linter/cpp-linter-action@claude/project-thread-7uybj8
+        id: linter
+        continue-on-error: true
         env:
-          GITHUB_TOKEN: custom
+          GITHUB_TOKEN: bad
+        with:
+          tidy-checks: '-*'
+      - run: test "${{ steps.linter.outcome }}" = failure
+  own-token-job:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: bad
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@claude/project-thread-7uybj8
+        id: linter
+        continue-on-error: true
+        with:
+          tidy-checks: '-*'
+      - run: test "${{ steps.linter.outcome }}" = failure
