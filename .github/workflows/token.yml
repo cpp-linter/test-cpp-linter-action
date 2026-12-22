@@ -1,0 +1,60 @@
+name: token
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  no-token:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3
+        with:
+          tidy-checks: '-*'
+  no-token-comments-off:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3
+        with:
+          tidy-checks: '-*'
+          thread-comments: false
+  no-token-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v2
+        with:
+          tidy-checks: '-*'
+          style: file
+  token:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tidy-checks: '-*'
+  read-only-token-with-findings:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tidy-checks: '-*'
+          style: GNU
+          strict: false
+  fallback:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/token
+      - uses: ./.github/actions/token
+        env:
+          GITHUB_TOKEN: custom

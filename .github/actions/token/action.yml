@@ -1,0 +1,14 @@
+name: token
+description: Show which token a composite action step gets
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GITHUB_TOKEN: ${{ env.GITHUB_TOKEN || github.token }}
+        FROM_CALLER: ${{ env.GITHUB_TOKEN }}
+      run: |
+        echo "from caller: ${FROM_CALLER:+set} (${#FROM_CALLER} characters)"
+        echo "used: ${GITHUB_TOKEN:+set} (${#GITHUB_TOKEN} characters)"
+        test -n "$GITHUB_TOKEN"
+        if [ -n "$FROM_CALLER" ]; then test "$GITHUB_TOKEN" = "$FROM_CALLER"; fi
