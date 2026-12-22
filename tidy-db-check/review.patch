@@ -1,19 +1,31 @@
-From f0941993f34005c959ecce948943ccf93f995009 Mon Sep 17 00:00:00 2001
+From 44edd05ffaba09f343ba832712da667f267c44b9 Mon Sep 17 00:00:00 2001
 From: Xianpeng Shen <3353385+shenxianpeng@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 07:39:53 +0000
 Subject: [PATCH] fix: read more compile_commands.json files of GCC and
  embedded projects
 
 ---
- cpp_linter_hooks/compile_db.py | 68 +++++++++++++++++++++-------------
- tests/test_compile_db.py       | 51 +++++++++++++++++++++----
- 2 files changed, 86 insertions(+), 33 deletions(-)
+ cpp_linter_hooks/compile_db.py | 73 +++++++++++++++++++++-------------
+ tests/test_compile_db.py       | 60 +++++++++++++++++++++++-----
+ 2 files changed, 96 insertions(+), 37 deletions(-)
 
 diff --git a/cpp_linter_hooks/compile_db.py b/cpp_linter_hooks/compile_db.py
-index 3b1b160..5649705 100644
+index 3b1b160..98155b9 100644
 --- a/cpp_linter_hooks/compile_db.py
 +++ b/cpp_linter_hooks/compile_db.py
-@@ -61,19 +61,27 @@ HEADER_OPTIONS = ("-m", "--sysroot=", "-nostdinc")
+@@ -49,8 +49,9 @@ LAUNCHERS = {"ccache", "sccache", "distcc"}
+ # A compiler named after its target, such as arm-none-eabi-g++.
+ CROSS_COMPILER = re.compile(r"^.+-(?:gcc|g\+\+|cc|c\+\+|clang|clang\+\+)(?:-[\d.]+)?$")
+ CL = {"cl", "clang-cl"}
+-# /WX and the options that write or read a precompiled header.
+-CL_UNWANTED = re.compile(r"[/-](?:Y[uc]|Fp|WX$)")
++# /WX, the options that write or read a precompiled header, and /analyze, which
++# clang takes for a file name.
++CL_UNWANTED = re.compile(r"[/-](?:Y[uc]|Fp|WX$|analyze)")
+ # The compiler's own headers, such as arm_neon.h; clang-tidy brings its own.
+ BUILTIN_HEADERS = re.compile(
+     r"/(?:gcc[^/]*/[^/]+/[^/]+/include(?:-fixed)?|clang/[^/]+/include)$"
+@@ -61,19 +62,27 @@ HEADER_OPTIONS = ("-m", "--sysroot=", "-nostdinc")
  COMMON_OPTIONS = ("-I", "-D", "-U", "-i", "-o", "-c", "-M", "-x")
  # Options whose next argument is for another program or part of the compiler.
  PASS_ON = {"-Xclang", "-Xpreprocessor", "-Xassembler", "-Xlinker", "-mllvm"}
@@ -45,7 +57,7 @@ index 3b1b160..5649705 100644
  
  
  def _unquote(word: str) -> str:
-@@ -142,7 +150,11 @@ class _Command:
+@@ -142,7 +151,11 @@ class _Command:
          """Remove every option in *unwanted*, but not the value of another one."""
          kept: list[tuple[str, str]] = []
          for pair in self.pairs[self.start + 1 :]:
@@ -58,7 +70,7 @@ index 3b1b160..5649705 100644
                  kept.append(pair)
          self.set_options(kept)
  
-@@ -165,7 +177,7 @@ class _Command:
+@@ -165,7 +178,7 @@ class _Command:
              for i, arg in enumerate(options)
              if arg.startswith("-")
              and not arg.startswith(COMMON_OPTIONS)
@@ -67,7 +79,7 @@ index 3b1b160..5649705 100644
              and not (i > 0 and options[i - 1] in PASS_ON)
          ]
  
-@@ -178,16 +190,9 @@ class _Command:
+@@ -178,16 +191,9 @@ class _Command:
              return {**self.entry, "arguments": words}
          return {**self.entry, "command": " ".join(words)}
  
@@ -87,7 +99,7 @@ index 3b1b160..5649705 100644
          kept: list[tuple[str, str]] = []
          skip_value = False
          for word, arg in self.pairs[self.start + 1 :]:
-@@ -195,10 +200,12 @@ class _Command:
+@@ -195,10 +201,12 @@ class _Command:
                  skip_value = False
              elif arg == "-include-pch":
                  skip_value = True
@@ -103,7 +115,7 @@ index 3b1b160..5649705 100644
              else:
                  if arg.startswith("-Werror="):
                      word, arg = (s.replace("-Werror=", "-W", 1) for s in (word, arg))
-@@ -208,7 +215,14 @@ class _Command:
+@@ -208,7 +216,14 @@ class _Command:
              if kept and kept[-1][1] == "-Xclang":
                  kept.pop()
          self.set_options(kept)
@@ -119,7 +131,7 @@ index 3b1b160..5649705 100644
  
  
  def _probe(executable: str, compiler: str, options: list[str]) -> tuple[set[str], bool]:
-@@ -249,6 +263,8 @@ def _probe(executable: str, compiler: str, options: list[str]) -> tuple[set[str]
+@@ -249,6 +264,8 @@ def _probe(executable: str, compiler: str, options: list[str]) -> tuple[set[str]
      output = sp.stdout + sp.stderr
      unusable = set(UNKNOWN_OPTION.findall(output))
      unusable |= {option + value for value, option in UNKNOWN_VALUE.findall(output)}
@@ -128,7 +140,7 @@ index 3b1b160..5649705 100644
      return unusable, bool(PROBLEMS.search(output))
  
  
-@@ -311,10 +327,10 @@ def _adapt_compiler(executable: str, commands: list[_Command]) -> set[str]:
+@@ -311,10 +328,10 @@ def _adapt_compiler(executable: str, commands: list[_Command]) -> set[str]:
  def _adapt(entries: list[dict], executable: str) -> dict:
      """Return the corrected entries (None if all are fine) and what they rely on."""
      commands = [_Command(entry) for entry in entries]
@@ -141,7 +153,7 @@ index 3b1b160..5649705 100644
          if command.name in CL:
              # clang-tidy warns about ordinary options such as /c and /MP.
              command.prepend(SILENCE[:1])
-@@ -328,7 +344,7 @@ def _adapt(entries: list[dict], executable: str) -> dict:
+@@ -328,7 +345,7 @@ def _adapt(entries: list[dict], executable: str) -> dict:
      changed = any(command.changed for command in commands)
      return {
          "entries": [c.to_entry() for c in commands] if changed else None,
@@ -150,7 +162,7 @@ index 3b1b160..5649705 100644
          "folders": sorted(folders),
      }
  
-@@ -356,9 +372,9 @@ def _write(path: Path, content) -> None:
+@@ -356,9 +373,9 @@ def _write(path: Path, content) -> None:
  
  def _still_valid(state: dict) -> bool:
      """Return whether the files a copy was made for are as they were."""
@@ -164,7 +176,7 @@ index 3b1b160..5649705 100644
  
  def _prune(store: Path) -> None:
 diff --git a/tests/test_compile_db.py b/tests/test_compile_db.py
-index 5b679ae..c71ba59 100644
+index 5b679ae..62ba1e6 100644
 --- a/tests/test_compile_db.py
 +++ b/tests/test_compile_db.py
 @@ -15,6 +15,8 @@ import pytest
@@ -219,7 +231,7 @@ index 5b679ae..c71ba59 100644
          "-Winvalid-pch -Xclang -include -Xclang /b/pch.hxx -c main.cpp"
      )
  
-@@ -183,8 +199,7 @@ def test_cmake_clang_precompiled_header(repo, tool, probe):
+@@ -183,13 +199,14 @@ def test_cmake_clang_precompiled_header(repo, tool, probe):
  def test_gcc_precompiled_header(repo, tool, probe):
      write_db(repo, "g++ -include /b/pch.hxx -c main.cpp")
      assert adapted_command(tool) == (
@@ -229,7 +241,15 @@ index 5b679ae..c71ba59 100644
      )
  
  
-@@ -202,6 +217,9 @@ def test_missing_modmap_is_dropped_until_it_exists(repo, tool, probe):
+ def test_msvc(repo, tool, probe):
+-    write_db(repo, "cl.exe /nologo /W4 /WX /Yupch.h /Fppch.pch /FIpch.h /c main.cpp")
++    write_db(
++        repo, "cl.exe /nologo /W4 /WX /analyze /Yupch.h /Fppch.pch /FIpch.h /c main.cpp"
++    )
+     assert adapted_command(tool) == (
+         "cl.exe -Qunused-arguments /nologo /W4 /FIpch.h /c main.cpp"
+     )
+@@ -202,6 +219,9 @@ def test_missing_modmap_is_dropped_until_it_exists(repo, tool, probe):
      # The build writes the file, but does not change compile_commands.json.
      (repo / "build" / "main.modmap").touch()
      assert compile_db.adapt_database("build", tool) == "build"
@@ -239,7 +259,7 @@ index 5b679ae..c71ba59 100644
  
  
  def test_cross_compiler_headers(repo, tool, probe, monkeypatch):
-@@ -280,7 +298,8 @@ def test_probe_reads_what_clang_tidy_rejects(monkeypatch):
+@@ -280,7 +300,8 @@ def test_probe_reads_what_clang_tidy_rejects(monkeypatch):
              "error: unknown argument '-fanalyzer'; did you mean '-Xanalyzer'?\n"
              "error: unsupported option '-mlong-calls' for target 'x86_64'\n"
              "error: unsupported argument 'foo' to option '-mtune='\n"
@@ -249,7 +269,7 @@ index 5b679ae..c71ba59 100644
          ),
          stderr="5 errors generated.\n",
      )
-@@ -291,6 +310,7 @@ def test_probe_reads_what_clang_tidy_rejects(monkeypatch):
+@@ -291,6 +312,7 @@ def test_probe_reads_what_clang_tidy_rejects(monkeypatch):
              "-mlong-calls",
              "-mtune=foo",
              "-std=c++99",
@@ -257,7 +277,7 @@ index 5b679ae..c71ba59 100644
          },
          True,
      )
-@@ -428,6 +448,23 @@ def test_real_clang_tidy_accepts_a_gcc_database(repo):
+@@ -428,11 +450,31 @@ def test_real_clang_tidy_accepts_a_gcc_database(repo):
      assert (retval, output) == (0, "")
  
  
@@ -281,6 +301,15 @@ index 5b679ae..c71ba59 100644
  def test_real_clang_tidy_accepts_an_msvc_database(repo):
      """Ordinary MSVC options do not fail a clean file."""
      (repo / "main.cpp").write_text("int main() { return 0; }\n")
+     (repo / ".clang-tidy").write_text("Checks: 'bugprone-*'\n")
+-    write_db(repo, "cl.exe /nologo /TP /EHsc /W4 /WX /MP /Fomain.obj /c ../main.cpp")
++    write_db(
++        repo,
++        "cl.exe /nologo /TP /EHsc /W4 /WX /MP /analyze:external- /Fomain.obj /c ../main.cpp",
++    )
+     retval, output = run_clang_tidy(["main.cpp"])
+     assert (retval, output) == (0, "")
+ 
 -- 
 2.43.0
 

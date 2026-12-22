@@ -109,6 +109,12 @@ endif()
         both("the same, outside a Visual Studio prompt", small, files, env=plain)
     else:
         plain = None
+    if WINDOWS:
+        analyze = configure(small, "-DCMAKE_CXX_FLAGS=/EHsc /analyze /analyze:external-")
+        both("with /analyze", small, analyze)
+        configure(small)
+        sh(["cmake", "--build", "build"], small)
+        both("built again", small, files)
     r = sh(["cmake", "--build", "build", "--target", "clean"], small)
     both("the same after a clean", small, files)
 
