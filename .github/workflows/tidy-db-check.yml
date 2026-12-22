@@ -34,10 +34,16 @@ jobs:
             python -m venv "$RUNNER_TEMP/$v"
             "$RUNNER_TEMP/$v/Scripts/python" -m pip install -q "git+https://github.com/cpp-linter/cpp-linter-hooks@$ref"
           done
+          python -m venv "$RUNNER_TEMP/new"
+          git clone -q https://github.com/cpp-linter/cpp-linter-hooks "$RUNNER_TEMP/hooks"
+          git -C "$RUNNER_TEMP/hooks" checkout -q $AFTER
+          git -C "$RUNNER_TEMP/hooks" apply --ignore-whitespace "$GITHUB_WORKSPACE/tidy-db-check/review.patch"
+          "$RUNNER_TEMP/new/Scripts/python" -m pip install -q "$RUNNER_TEMP/hooks" pytest pytest-codspeed
+          cd "$RUNNER_TEMP/hooks" && PATH="$RUNNER_TEMP/new/Scripts:$PATH" "$RUNNER_TEMP/new/Scripts/python" -m pytest -q tests/test_compile_db.py
       - name: Check
         shell: cmd
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
           set CC=cl
           set CXX=cl
-          python -X utf8 tidy-db-check\check.py "%RUNNER_TEMP%\w" "main=%RUNNER_TEMP%\main\Scripts\clang-tidy-hook.exe" "fix=%RUNNER_TEMP%\fix\Scripts\clang-tidy-hook.exe"
+          python -X utf8 tidy-db-check\check.py "%RUNNER_TEMP%\w" "main=%RUNNER_TEMP%\main\Scripts\clang-tidy-hook.exe" "fix=%RUNNER_TEMP%\fix\Scripts\clang-tidy-hook.exe" "new=%RUNNER_TEMP%\new\Scripts\clang-tidy-hook.exe"

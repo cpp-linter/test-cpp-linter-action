@@ -1,0 +1,286 @@
+From f0941993f34005c959ecce948943ccf93f995009 Mon Sep 17 00:00:00 2001
+From: Xianpeng Shen <3353385+shenxianpeng@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 07:39:53 +0000
+Subject: [PATCH] fix: read more compile_commands.json files of GCC and
+ embedded projects
+
+---
+ cpp_linter_hooks/compile_db.py | 68 +++++++++++++++++++++-------------
+ tests/test_compile_db.py       | 51 +++++++++++++++++++++----
+ 2 files changed, 86 insertions(+), 33 deletions(-)
+
+diff --git a/cpp_linter_hooks/compile_db.py b/cpp_linter_hooks/compile_db.py
+index 3b1b160..5649705 100644
+--- a/cpp_linter_hooks/compile_db.py
++++ b/cpp_linter_hooks/compile_db.py
+@@ -61,19 +61,27 @@ HEADER_OPTIONS = ("-m", "--sysroot=", "-nostdinc")
+ COMMON_OPTIONS = ("-I", "-D", "-U", "-i", "-o", "-c", "-M", "-x")
+ # Options whose next argument is for another program or part of the compiler.
+ PASS_ON = {"-Xclang", "-Xpreprocessor", "-Xassembler", "-Xlinker", "-mllvm"}
++# Other options whose value may be the next argument.
++SEPARATE = {"--param", "--sysroot", "-framework", "-L", "-T", "-u", "-z"}
++# Options that hide what the probe looks for. They may be in only a part of the
++# files: -Wfatal-errors stops at the first unknown option, and -w hides warnings.
++HIDING = {"-Wfatal-errors", "-w", "-Qunused-arguments"}
+ # Options whose next argument names the target.
+ TARGET_OPTIONS = {"-target", "-arch"}
+ # Warnings about the command, not the code.
+-SILENCE = ["-Qunused-arguments", "-Wno-unknown-warning-option"]
++SILENCE = [
++    "-Qunused-arguments",
++    "-Wno-unknown-warning-option",
++    "-Wno-ignored-optimization-argument",
++]
+ SILENCE_GCH = "-Wno-ignored-gch"
+ 
+ UNKNOWN_OPTION = re.compile(
+     r"error: (?:unknown argument|unsupported option)[: ]*'([^']+)'"
+ )
+ PROBLEMS = re.compile(r"^\d+ (?:warning|error)", re.MULTILINE)
+-UNKNOWN_VALUE = re.compile(
+-    r"error: (?:unsupported argument|invalid value) '([^']*)' (?:to option|in) '([^']+)'"
+-)
++UNKNOWN_VALUE = re.compile(r"error: unsupported argument '([^']*)' to option '([^']+)'")
++INVALID_VALUE = re.compile(r"error: invalid value '[^']*' in '([^']+)'")
+ 
+ 
+ def _unquote(word: str) -> str:
+@@ -142,7 +150,11 @@ class _Command:
+         """Remove every option in *unwanted*, but not the value of another one."""
+         kept: list[tuple[str, str]] = []
+         for pair in self.pairs[self.start + 1 :]:
+-            if pair[1] not in unwanted or (kept and kept[-1][1] in PASS_ON):
++            # clang names some options without their value, such as '-mabi='.
++            name = pair[1].partition("=")[0] + "="
++            if unwanted.isdisjoint((pair[1], name)) or (
++                kept and kept[-1][1] in PASS_ON
++            ):
+                 kept.append(pair)
+         self.set_options(kept)
+ 
+@@ -165,7 +177,7 @@ class _Command:
+             for i, arg in enumerate(options)
+             if arg.startswith("-")
+             and not arg.startswith(COMMON_OPTIONS)
+-            and arg not in PASS_ON | TARGET_OPTIONS
++            and arg not in PASS_ON | TARGET_OPTIONS | SEPARATE | HIDING
+             and not (i > 0 and options[i - 1] in PASS_ON)
+         ]
+ 
+@@ -178,16 +190,9 @@ class _Command:
+             return {**self.entry, "arguments": words}
+         return {**self.entry, "command": " ".join(words)}
+ 
+-    def _is_missing_modmap(self, arg: str) -> bool:
+-        return (
+-            arg.startswith("@")
+-            and arg.endswith(".modmap")
+-            and not os.path.exists(os.path.join(self.directory, arg[1:]))
+-        )
+-
+-    def clean(self) -> set[str]:
+-        """Drop what no clang-tidy can use; return the missing .modmap files."""
+-        missing: set[str] = set()
++    def clean(self) -> dict[str, bool]:
++        """Drop what no clang-tidy can use; return which .modmap files exist."""
++        modmaps: dict[str, bool] = {}
+         kept: list[tuple[str, str]] = []
+         skip_value = False
+         for word, arg in self.pairs[self.start + 1 :]:
+@@ -195,10 +200,12 @@ class _Command:
+                 skip_value = False
+             elif arg == "-include-pch":
+                 skip_value = True
+-            elif arg == "-Werror" or (self.name in CL and CL_UNWANTED.match(arg)):
++            elif (
++                arg == "-Werror"
++                or (self.name in CL and CL_UNWANTED.match(arg))
++                or self._is_missing_modmap(arg, modmaps)
++            ):
+                 pass
+-            elif self._is_missing_modmap(arg):
+-                missing.add(os.path.join(self.directory, arg[1:]))
+             else:
+                 if arg.startswith("-Werror="):
+                     word, arg = (s.replace("-Werror=", "-W", 1) for s in (word, arg))
+@@ -208,7 +215,14 @@ class _Command:
+             if kept and kept[-1][1] == "-Xclang":
+                 kept.pop()
+         self.set_options(kept)
+-        return missing
++        return modmaps
++
++    def _is_missing_modmap(self, arg: str, modmaps: dict[str, bool]) -> bool:
++        if not (arg.startswith("@") and arg.endswith(".modmap")):
++            return False
++        path = os.path.join(self.directory, arg[1:])
++        modmaps[path] = os.path.exists(path)
++        return not modmaps[path]
+ 
+ 
+ def _probe(executable: str, compiler: str, options: list[str]) -> tuple[set[str], bool]:
+@@ -249,6 +263,8 @@ def _probe(executable: str, compiler: str, options: list[str]) -> tuple[set[str]
+     output = sp.stdout + sp.stderr
+     unusable = set(UNKNOWN_OPTION.findall(output))
+     unusable |= {option + value for value, option in UNKNOWN_VALUE.findall(output)}
++    # clang writes "-fdiagnostics-format json" for -fdiagnostics-format=json.
++    unusable |= {o.replace(" ", "=", 1) for o in INVALID_VALUE.findall(output)}
+     return unusable, bool(PROBLEMS.search(output))
+ 
+ 
+@@ -311,10 +327,10 @@ def _adapt_compiler(executable: str, commands: list[_Command]) -> set[str]:
+ def _adapt(entries: list[dict], executable: str) -> dict:
+     """Return the corrected entries (None if all are fine) and what they rely on."""
+     commands = [_Command(entry) for entry in entries]
+-    missing: set[str] = set()
++    modmaps: dict[str, bool] = {}
+     compilers: dict[tuple, list[_Command]] = {}
+     for command in commands:
+-        missing |= command.clean()
++        modmaps |= command.clean()
+         if command.name in CL:
+             # clang-tidy warns about ordinary options such as /c and /MP.
+             command.prepend(SILENCE[:1])
+@@ -328,7 +344,7 @@ def _adapt(entries: list[dict], executable: str) -> dict:
+     changed = any(command.changed for command in commands)
+     return {
+         "entries": [c.to_entry() for c in commands] if changed else None,
+-        "missing": sorted(missing),
++        "modmaps": modmaps,
+         "folders": sorted(folders),
+     }
+ 
+@@ -356,9 +372,9 @@ def _write(path: Path, content) -> None:
+ 
+ def _still_valid(state: dict) -> bool:
+     """Return whether the files a copy was made for are as they were."""
+-    return not any(map(os.path.exists, state["missing"])) and all(
+-        map(os.path.isdir, state["folders"])
+-    )
++    return all(
++        os.path.exists(path) == exists for path, exists in state["modmaps"].items()
++    ) and all(map(os.path.isdir, state["folders"]))
+ 
+ 
+ def _prune(store: Path) -> None:
+diff --git a/tests/test_compile_db.py b/tests/test_compile_db.py
+index 5b679ae..c71ba59 100644
+--- a/tests/test_compile_db.py
++++ b/tests/test_compile_db.py
+@@ -15,6 +15,8 @@ import pytest
+ from cpp_linter_hooks import clang_tidy, compile_db
+ from cpp_linter_hooks.clang_tidy import run_clang_tidy
+ 
++SILENCE = " ".join(compile_db.SILENCE)
++
+ 
+ @pytest.fixture
+ def repo(tmp_path, monkeypatch):
+@@ -118,9 +120,7 @@ def test_copy_that_cannot_be_written(repo, tool, probe):
+ def test_unknown_options_are_dropped(repo, tool, probe):
+     probe.unusable, probe.noisy = {"-fmodules-ts"}, True
+     write_db(repo, "g++ -fmodules-ts -Wlogical-op -c main.cpp")
+-    assert adapted_command(tool) == (
+-        "g++ -Qunused-arguments -Wno-unknown-warning-option -Wlogical-op -c main.cpp"
+-    )
++    assert adapted_command(tool) == (f"g++ {SILENCE} -Wlogical-op -c main.cpp")
+ 
+ 
+ def test_value_of_another_option_is_kept(repo, tool, probe):
+@@ -130,6 +130,22 @@ def test_value_of_another_option_is_kept(repo, tool, probe):
+     assert probe.calls == [("clang++", ["-fgcc-only"])]
+ 
+ 
++def test_option_named_without_its_value_is_dropped(repo, tool, probe):
++    probe.unusable = {"-mabi="}
++    write_db(repo, "g++ -mabi=ms -mavx -c main.cpp")
++    assert adapted_command(tool) == "g++ -mavx -c main.cpp"
++
++
++def test_options_that_would_spoil_the_probe_are_left_out(repo, tool, probe):
++    write_db(
++        repo,
++        "g++ -Wfatal-errors --param max-inline-insns-single=9 -fgcc-only -c a.cpp",
++        "g++ -w -c b.cpp",
++    )
++    compile_db.adapt_database("build", tool)
++    assert probe.calls == [("g++", ["-fgcc-only"])]
++
++
+ def test_each_target_is_probed_by_itself(repo, tool, probe):
+     write_db(
+         repo,
+@@ -175,7 +191,7 @@ def test_cmake_clang_precompiled_header(repo, tool, probe):
+         "-Xclang -include -Xclang /b/pch.hxx -c main.cpp",
+     )
+     assert adapted_command(tool) == (
+-        "clang++ -Qunused-arguments -Wno-unknown-warning-option -Wno-ignored-gch "
++        f"clang++ {SILENCE} -Wno-ignored-gch "
+         "-Winvalid-pch -Xclang -include -Xclang /b/pch.hxx -c main.cpp"
+     )
+ 
+@@ -183,8 +199,7 @@ def test_cmake_clang_precompiled_header(repo, tool, probe):
+ def test_gcc_precompiled_header(repo, tool, probe):
+     write_db(repo, "g++ -include /b/pch.hxx -c main.cpp")
+     assert adapted_command(tool) == (
+-        "g++ -Qunused-arguments -Wno-unknown-warning-option -Wno-ignored-gch "
+-        "-include /b/pch.hxx -c main.cpp"
++        f"g++ {SILENCE} -Wno-ignored-gch -include /b/pch.hxx -c main.cpp"
+     )
+ 
+ 
+@@ -202,6 +217,9 @@ def test_missing_modmap_is_dropped_until_it_exists(repo, tool, probe):
+     # The build writes the file, but does not change compile_commands.json.
+     (repo / "build" / "main.modmap").touch()
+     assert compile_db.adapt_database("build", tool) == "build"
++    # "ninja clean" removes it again.
++    (repo / "build" / "main.modmap").unlink()
++    assert adapted_command(tool) == "clang++ @other.rsp -c main.cpp"
+ 
+ 
+ def test_cross_compiler_headers(repo, tool, probe, monkeypatch):
+@@ -280,7 +298,8 @@ def test_probe_reads_what_clang_tidy_rejects(monkeypatch):
+             "error: unknown argument '-fanalyzer'; did you mean '-Xanalyzer'?\n"
+             "error: unsupported option '-mlong-calls' for target 'x86_64'\n"
+             "error: unsupported argument 'foo' to option '-mtune='\n"
+-            "error: invalid value 'c++99' in '-std='\n"
++            "error: invalid value 'c++99' in '-std=c++99'\n"
++            "error: invalid value 'json' in '-fdiagnostics-format json'\n"
+         ),
+         stderr="5 errors generated.\n",
+     )
+@@ -291,6 +310,7 @@ def test_probe_reads_what_clang_tidy_rejects(monkeypatch):
+             "-mlong-calls",
+             "-mtune=foo",
+             "-std=c++99",
++            "-fdiagnostics-format=json",
+         },
+         True,
+     )
+@@ -428,6 +448,23 @@ def test_real_clang_tidy_accepts_a_gcc_database(repo):
+     assert (retval, output) == (0, "")
+ 
+ 
++@pytest.mark.parametrize(
++    "options",
++    [
++        "-Wfatal-errors -fmodules-ts -fdeps-format=p1689r5",
++        "--param max-inline-insns-single=500 -fno-gnu-unique",
++        "-fno-gnu-unique --param max-inline-insns-single=500",
++        "-finline-limit=1000",
++        "-std=gnu++99999",
++    ],
++)
++def test_real_clang_tidy_accepts_gcc_options(repo, options):
++    (repo / "main.cpp").write_text("int main() { return 0; }\n")
++    (repo / ".clang-tidy").write_text("Checks: 'bugprone-*'\n")
++    write_db(repo, f"g++ {options} -c ../main.cpp")
++    assert run_clang_tidy(["main.cpp"]) == (0, "")
++
++
+ def test_real_clang_tidy_accepts_an_msvc_database(repo):
+     """Ordinary MSVC options do not fail a clean file."""
+     (repo / "main.cpp").write_text("int main() { return 0; }\n")
+-- 
+2.43.0
+
