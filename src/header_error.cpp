@@ -1,3 +1,3 @@
 #include "broken.hpp"
 
-int *unused_pointer() { return 0; }
+int answer() { return 42; }
