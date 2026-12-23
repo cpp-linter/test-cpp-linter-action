@@ -1,0 +1,53 @@
+name: action v3 PR head check
+on:
+  pull_request:
+permissions: { contents: read, pull-requests: write }
+jobs:
+  # No GITHUB_TOKEN: the action uses the job's token.
+  pr:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cpp-linter/cpp-linter-action@2e5ef5a5d924875e3fac7149e978fd1847210634
+        with:
+          style: llvm
+          tidy-checks: 'bugprone-*'
+          thread-comments: false
+          pr-review: ${{ runner.os == 'Linux' }}
+          strict: false
+      - shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+  debian:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [20d7ee26cc535e2f6f43db2e9452c624cf2d5d3b, 2e5ef5a5d924875e3fac7149e978fd1847210634]
+        version: ['20', '=20.1.8']
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps: &steps
+      - run: if command -v apk; then apk add bash curl git tar zstd; else apt-get update -q && apt-get install -y -q curl ca-certificates git zstd; fi
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: cpp-linter/cpp-linter-action, ref: '${{ matrix.ref }}', path: .action, persist-credentials: false }
+      - uses: ./.action
+        id: linter
+        with: { style: llvm, version: '${{ matrix.version }}', tidy-checks: 'bugprone-*', thread-comments: false, strict: false }
+      - run: echo "format=${{ steps.linter.outputs.clang-format-checks-failed }} tidy=${{ steps.linter.outputs.clang-tidy-checks-failed }}"
+
+  alpine:
+    needs: debian
+    if: '!cancelled()'
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [20d7ee26cc535e2f6f43db2e9452c624cf2d5d3b, 2e5ef5a5d924875e3fac7149e978fd1847210634]
+        version: ['20', '=20.1.8']
+    runs-on: ubuntu-latest
+    container: alpine:3.22
+    steps: *steps
