@@ -1,0 +1,48 @@
+name: No .clang-tidy file
+
+on:
+  push:
+    branches: [claude/project-thread-t1zgx9]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: ${{ matrix.version }}, ${{ matrix.config && 'with' || 'without' }} .clang-tidy
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['21', '22', latest]
+        config: [false]
+        include:
+          - version: latest
+            config: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up the .clang-tidy file
+        env:
+          CONFIG: ${{ matrix.config }}
+        run: |
+          rm .clang-tidy
+          if [ "$CONFIG" = true ]; then
+            echo "Checks: '-*,bugprone-*,clang-diagnostic-*'" > .clang-tidy
+          fi
+          find / -name .clang-tidy -not -path '/proc/*' 2>/dev/null || true
+      # Only `version` is set; every other input keeps its default.
+      - uses: cpp-linter/cpp-linter-action@v3.0.2
+        id: linter
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          version: ${{ matrix.version }}
+      - name: Print the result
+        if: always()
+        env:
+          OUTCOME: ${{ steps.linter.outcome }}
+          TIDY: ${{ steps.linter.outputs.clang-tidy-checks-failed }}
+          FORMAT: ${{ steps.linter.outputs.clang-format-checks-failed }}
+        run: echo "RESULT outcome=$OUTCOME tidy=$TIDY format=$FORMAT"
