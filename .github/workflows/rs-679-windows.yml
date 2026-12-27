@@ -1,0 +1,69 @@
+name: rs-679 Windows test
+on:
+  push:
+    branches: [claude/project-thread-lhio0c]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: test
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          repository: cpp-linter/cpp-linter-rs
+          ref: b6d5a1a1be5251c9a4d2e45239d46d5fa9bdab1f
+          path: rs
+      - name: Build with and without the patch
+        shell: pwsh
+        working-directory: rs
+        run: |
+          mkdir C:\t\src | Out-Null
+          cargo build -p cpp-linter --bin cpp-linter --features bin
+          copy target\debug\cpp-linter.exe C:\t\pr.exe
+          git apply --ignore-whitespace ..\test\rs-679.patch
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build -p cpp-linter --bin cpp-linter --features bin
+          copy target\debug\cpp-linter.exe C:\t\fix.exe
+      - name: Run as administrator and as a standard user
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock'
+          "Developer Mode before: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense)"
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key AllowDevelopmentWithoutDevLicense 0 -Type DWord
+          Set-Content C:\t\src\a.cpp "int main() {int unused; return 0;}"
+          git -C C:\t\src init -q
+          Set-Content C:\t\run.bat @'
+          @echo off
+          set CI=
+          set GITHUB_ACTIONS=
+          set PATH=C:\Windows\System32;C:\Windows;C:\Program Files\Git\cmd
+          set CPP_LINTER_CACHE=C:\t\cache-%2
+          set GIT_CONFIG_COUNT=1
+          set GIT_CONFIG_KEY_0=safe.directory
+          set GIT_CONFIG_VALUE_0=*
+          cd /d C:\t\src
+          (whoami & where clang-tidy & mklink C:\t\link-%2-%3 C:\t\run.bat & C:\t\%1.exe --files-changed-only=false) > C:\t\%2-%3.log 2>&1
+          echo exit code %ERRORLEVEL% >> C:\t\%2-%3.log
+          '@
+          icacls C:\t /grant "Users:(OI)(CI)F" /T /Q
+          $pw = [guid]::NewGuid().ToString() + 'aA1!'
+          net user tester $pw /add | Out-Null
+          $cred = [pscredential]::new('tester', (ConvertTo-SecureString $pw -AsPlainText -Force))
+          cmd /c C:\t\run.bat pr admin-pr 1
+          foreach ($bin in 'pr', 'fix') {
+            foreach ($n in 1..3) {
+              Start-Process cmd.exe -ArgumentList "/c C:\t\run.bat $bin user-$bin $n" -Credential $cred -WorkingDirectory C:\t -Wait
+            }
+          }
+          foreach ($log in 'admin-pr-1', 'user-pr-1', 'user-pr-2', 'user-pr-3', 'user-fix-1', 'user-fix-2') {
+            "=================== $log"
+            Get-Content "C:\t\$log.log" -ErrorAction Continue
+          }
+          exit 0
