@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 SRC="https://github.com/cpp-linter/cpp-linter-hooks"; T=""
 sys.stdout.reconfigure(encoding="utf-8")
 TMP=os.path.realpath(tempfile.gettempdir())+"/w"; os.makedirs(TMP,exist_ok=True)
-REV={"old":"01c8ef31dac019580f6d67fa5eba8b843e6093df","main":"8dc4e357d4b7be0424968bac89f9ce592813e0dc","new":"74fe229e28b5e651bd8453dc6301349c4d800f93"}
+REV={"old":"01c8ef31dac019580f6d67fa5eba8b843e6093df","main":"8dc4e357d4b7be0424968bac89f9ce592813e0dc","new":"a4069b87c087bc9e310bcd70f0e47b75cc941add"}
 class R:
     def __init__(s,ver,runner):
         s.top=tempfile.mkdtemp(dir=TMP); s.d=s.top+"/repo"; os.mkdir(s.d); s.ver,s.runner=ver,runner
@@ -194,4 +194,4 @@ if __name__=="__main__":
             print(f"## {k} [{r}] {o[1]:.1f}/{m[1]:.1f}/{n[1]:.1f}s", "SAME" if o[0]==m[0]==n[0] else "")
             if o[0]==m[0]==n[0]: print("   all:",o[0])
             else:
-                print("   v1.11.1:",o[0]); print("   main   :",m[0]); print("   pr356  :","= main" if n[0]==m[0] else n[0])
+                print("   v1.11.1:",o[0]); print("   main   :",m[0]); print("   fix    :","= main" if n[0]==m[0] else n[0])
