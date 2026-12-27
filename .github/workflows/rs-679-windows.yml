@@ -54,8 +54,10 @@ jobs:
           '@
           icacls C:\t /grant "Users:(OI)(CI)F" /T /Q
           $pw = [guid]::NewGuid().ToString() + 'aA1!'
-          net user tester $pw /add | Out-Null
-          $cred = [pscredential]::new('tester', (ConvertTo-SecureString $pw -AsPlainText -Force))
+          $secure = ConvertTo-SecureString $pw -AsPlainText -Force
+          New-LocalUser tester -Password $secure | Out-Null
+          Add-LocalGroupMember -Group Users -Member tester
+          $cred = [pscredential]::new("$env:COMPUTERNAME\tester", $secure)
           cmd /c C:\t\run.bat pr admin-pr 1
           foreach ($bin in 'pr', 'fix') {
             foreach ($n in 1..3) {
