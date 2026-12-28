@@ -1,0 +1,67 @@
+name: aqua install of cpp-linter clang-format
+on:
+  push:
+    branches: [claude/project-thread-d4jyxn]
+    paths: [aqua-test/registry.yaml, .github/workflows/aqua-install.yml]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, version: llvm-23.1.8 }
+          - { os: ubuntu-24.04-arm, version: llvm-23.1.8 }
+          - { os: macos-latest, version: llvm-23.1.8 }
+          - { os: macos-15-intel, version: llvm-23.1.8 }
+          - { os: windows-latest, version: llvm-23.1.8 }
+          - { os: windows-11-arm, version: llvm-23.1.8 }
+          - { os: ubuntu-latest, version: llvm-22.1.8-6 }
+          - { os: ubuntu-latest, version: llvm-12.0.1 }
+          - { os: windows-latest, version: llvm-12.0.1-4 }
+    name: ${{ matrix.os }} ${{ matrix.version }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      AQUA_GITHUB_TOKEN: ${{ github.token }}
+      AQUA_POLICY_CONFIG: ${{ github.workspace }}/aqua-test/aqua-policy.yaml
+      AQUA_LOG_LEVEL: debug
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Write aqua.yaml using the local registry
+        run: |
+          cat > aqua.yaml <<EOT
+          checksum:
+            enabled: true
+            require_checksum: true
+          registries:
+            - name: local
+              type: local
+              path: aqua-test/registry.yaml
+          packages:
+            - name: cpp-linter/clang-tools-static-binaries/clang-format@${{ matrix.version }}
+              registry: local
+          EOT
+      - uses: aquaproj/aqua-installer@966f80266c2191b1b85ff936343ebb7b6d5b9ac1 # v4.2.1
+        with:
+          aqua_version: v2.66.7
+      - name: aqua update-checksum and install
+        run: |
+          aqua policy allow aqua-test/aqua-policy.yaml
+          aqua update-checksum
+          cat aqua-checksums.json
+          aqua i 2>&1 | tee install.log
+          if grep -qi 'attestation' install.log; then echo "attestation verified: yes" >> "$GITHUB_STEP_SUMMARY"; else echo "attestation verified: no" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: clang-format
+        run: |
+          clang-format --version | tee -a "$GITHUB_STEP_SUMMARY"
+          if clang-format --dry-run -Werror src/demo.cpp; then
+            echo "expected formatting errors"; exit 1
+          fi
+      - name: Newest version aqua picks
+        run: aqua g local,cpp-linter/clang-tools-static-binaries/clang-format
