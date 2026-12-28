@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        config: [filtered, none]
+        config: [filtered]
     runs-on: ubuntu-latest
     env:
       AQUA_GITHUB_TOKEN: ${{ github.token }}
@@ -26,6 +26,7 @@ jobs:
         run: |
           git clone --depth 50 https://github.com/aquaproj/aqua-registry "$RUNNER_TEMP/ar"
           cd "$RUNNER_TEMP/ar"
+          git rev-parse HEAD > "$RUNNER_TEMP/argd-base.txt"
           git config user.name "Xianpeng Shen"
           git config user.email "3353385+shenxianpeng@users.noreply.github.com"
           aqua policy allow aqua-policy.yaml
@@ -52,7 +53,10 @@ jobs:
           conftest test --combine "pkgs/$PKG/"*
           git add registry.yaml "pkgs/$PKG"
           git commit -q -m "fix($PKG): pick the asset by the LLVM major version and verify attestations"
+          # Start from new containers. Otherwise argd t reuses what argd s installed and tests nothing.
+          argd rm
           argd t "$PKG" 2>&1 | tee "$RUNNER_TEMP/argd-test.log" | tail -80
+          grep -c "verify GitHub Artifact Attestations" "$RUNNER_TEMP/argd-test.log"
           git status --short
       - name: Export
         if: always()
@@ -61,7 +65,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           git format-patch -2 -o "$RUNNER_TEMP/out/patches"
           cp -r "pkgs/$PKG" "$RUNNER_TEMP/out/files"
-          cp "$RUNNER_TEMP"/argd*.log "$RUNNER_TEMP/out/" || true
+          cp "$RUNNER_TEMP"/argd* "$RUNNER_TEMP/out/" || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:
